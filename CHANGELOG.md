@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims to
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Application audit trail (`root-justice app-audit`)**: a tamper-evident,
+  hash-chained ledger for an app's own security events: sign-ins, failed
+  sign-ins, role changes, owner/admin actions, webhooks and device-token use.
+  - Secrets are redacted before anything is written.
+  - An off-site **witness** (`mirror`) re-verifies the app's own chain and
+    reports `edited`, `gap`, `fork` and `rewrite`.
+  - Detectors cover brute force, password spraying, webhook replay and
+    forgery, token misuse, and unusual owner-account activity, including
+    owner-lockout attempts. Owner accounts are alerted on and never contained.
+  - Alerts are signed with HMAC and sent to a webhook.
+  - `export` writes an incident evidence folder with a SHA-256 manifest and
+    optional HMAC seal.
+  - New modules: `appaudit`, `appdetect`, `appwitness`, `appcli`.
+  - Docs: `docs/APP_AUDIT_CHAIN_SPEC.md` (cross-language spec with test
+    vectors) and `docs/TARY_PROTECTION_PLAN.md`.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

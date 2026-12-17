@@ -186,6 +186,28 @@ hashes are never transmitted: classification is purely structural. The opt-in
 `--breach-check` flag on `check-password-policy` queries Have I Been Pwned with
 k-anonymity — only the first 5 characters of each SHA-1 digest leave the machine.
 
+## Protect your own app: tamper-evident audit trail
+
+`root-justice app-audit` records what happens *inside* an application you own
+(sign-ins, failed sign-ins, role changes, admin actions, webhooks, device-token
+use) in a hash-chained ledger. Secrets are redacted on the way in. It alerts on
+brute force, webhook replay, token misuse and unusual owner-account activity.
+The owner is only ever alerted, never blocked.
+
+```bash
+root-justice app-audit mirror --url https://app.example/api/security/audit-chain \
+    --token-env RJ_APP_AUDIT_TOKEN --ledger audit.jsonl --config detectors.json \
+    --webhook https://app.example/api/security/rj-alert --webhook-secret-env RJ_ALERT_SECRET
+root-justice app-audit scan   --ledger audit.jsonl --config detectors.json --fail-on critical
+root-justice app-audit export --ledger audit.jsonl --out incident/ --prepared-by "Your Name" --sign-key key.bin
+```
+
+`mirror` runs off-site as a witness. If someone later edits, deletes or
+rewrites history on the app host, it reports `edited`, `gap`, `fork` or
+`rewrite`. The app writes its chain to the spec in
+[`docs/APP_AUDIT_CHAIN_SPEC.md`](docs/APP_AUDIT_CHAIN_SPEC.md), which includes
+a TypeScript reference and test vectors.
+
 ## PII & retention
 
 The evidence ledger records personal data about connecting clients. Treat it as

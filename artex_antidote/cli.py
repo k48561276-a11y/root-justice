@@ -12,6 +12,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from . import __version__
+from . import appcli
 from . import coverage, credpolicy, domainwatch, firmware_audit, hardening, posture, signing, tlsconf
 from .allowlist import Allowlist
 from .attribution import attribute_origin, lookup_rdap, reverse_engineer_request, run_rea_static_analysis
@@ -263,6 +264,8 @@ def main() -> None:
     dmo.add_argument("--json", action="store_true", dest="as_json",
                      help="Emit a structured JSON summary instead of the terminal walkthrough")
 
+    appcli.register(sub)
+
     args = parser.parse_args()
 
     try:
@@ -276,6 +279,10 @@ def main() -> None:
 
 def _dispatch(args: argparse.Namespace) -> None:
     """Route a parsed ``args`` namespace to the matching subcommand handler."""
+    if args.cmd == "app-audit":
+        appcli.run(args)
+        return
+
     if args.cmd == "audit-host":
         print(json.dumps(check_local_ports(), indent=2))
         return
