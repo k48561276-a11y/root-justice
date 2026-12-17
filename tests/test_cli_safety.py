@@ -29,6 +29,9 @@ from pathlib import Path
 from artex_antidote import __version__, cli
 from artex_antidote import attribution as attribution_mod
 from artex_antidote import credpolicy as credpolicy_mod
+from artex_antidote import signing
+from artex_antidote.evidence import EvidenceRecord, EvidenceStore
+from artex_antidote.reporter import build_stix_bundle, validate_stix_bundle
 
 
 def _run_cli(argv: list[str]) -> tuple[str, str, int]:
@@ -212,6 +215,131 @@ class TestTopLevelErrorHandling(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertTrue(stderr.startswith("error:"))
             self.assertNotIn("Traceback", stderr)
+
+
+def _ledger_record(ip: str) -> EvidenceRecord:
+    return EvidenceRecord(
+        timestamp_utc="2026-01-01T00:00:00.000Z",
+        stream_id="stream-" + ip,
+        attributed_ip=ip,
+        attributed_confidence="high",
+        is_reportable=True,
+        ip_chain=[{"ip": ip, "confidence": "high"}],
+        method="GET",
+        path="/.env",
+        user_agent="nuclei",
+        header_hash="h" * 64,
+        body_sha256="b" * 64,
+        severity="high",
+        reasons=["canary_probe:/.env"],
+    )
+
+
+class TestVerificationExitCodes(unittest.TestCase):
+    """Issue #11: verification subcommands exit 1 on failure, 0 on success.
+
+    The JSON on stdout must be identical either way, so scripts can check the
+    exit code and still parse the result.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    # -- verify-evidence -------------------------------------------------
+
+    def _ledger(self) -> Path:
+        ledger = self.dir / "evidence.jsonl"
+        store = EvidenceStore(str(ledger))
+        store.append(_ledger_record("203.0.113.45"))
+        store.append(_ledger_record("198.51.100.7"))
+        return ledger
+
+    def test_verify_evidence_intact_exits_0(self) -> None:
+        ledger = self._ledger()
+        stdout, stderr, code = _run_cli(["verify-evidence", "--evidence", str(ledger)])
+        self.assertEqual(code, 0, stderr)
+        result = json.loads(stdout)
+        self.assertEqual(result, EvidenceStore(str(ledger)).verify_chain())
+        self.assertTrue(result["intact"])
+        self.assertEqual(result["verified_records"], 2)
+
+    def test_verify_evidence_broken_chain_exits_1(self) -> None:
+        ledger = self._ledger()
+        lines = ledger.read_text(encoding="utf-8").splitlines()
+        first = json.loads(lines[0])
+        first["record"]["attributed_ip"] = "192.0.2.99"
+        lines[0] = json.dumps(first, ensure_ascii=False)
+        ledger.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        expected = EvidenceStore(str(ledger)).verify_chain()
+        self.assertFalse(expected["intact"])
+
+        stdout, stderr, code = _run_cli(["verify-evidence", "--evidence", str(ledger)])
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        self.assertEqual(json.loads(stdout), expected)
+
+    # -- verify-bundle ---------------------------------------------------
+
+    def _signed_file(self) -> tuple[Path, Path]:
+        target = self.dir / "stix_bundle.json"
+        target.write_text('{"type": "bundle"}\n', encoding="utf-8")
+        key = self.dir / "key.bin"
+        signing.generate_key(str(key))
+        signing.sign_file(str(target), str(key), timestamp="2026-11-26T12:00:00.000Z")
+        return target, key
+
+    def test_verify_bundle_valid_exits_0(self) -> None:
+        target, key = self._signed_file()
+        stdout, stderr, code = _run_cli(["verify-bundle", str(target), "--key", str(key)])
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(json.loads(stdout), {"valid": True, "path": str(target)})
+
+    def test_verify_bundle_tampered_exits_1(self) -> None:
+        target, key = self._signed_file()
+        target.write_text('{"type": "bundle", "tampered": true}\n', encoding="utf-8")
+        stdout, stderr, code = _run_cli(["verify-bundle", str(target), "--key", str(key)])
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        self.assertEqual(json.loads(stdout), {"valid": False, "path": str(target)})
+
+    # -- validate-stix ---------------------------------------------------
+
+    def test_validate_stix_valid_bundle_exits_0(self) -> None:
+        bundle = build_stix_bundle(
+            [{"attributed_ip": "203.0.113.45", "user_agent": "nuclei",
+              "timestamp_utc": "2026-11-26T20:00:00.000Z", "reasons": ["canary"]}],
+            "Test Incident",
+        )
+        path = self.dir / "good.json"
+        path.write_text(json.dumps(bundle), encoding="utf-8")
+        stdout, stderr, code = _run_cli(["validate-stix", str(path)])
+        self.assertEqual(code, 0, stderr)
+        result = json.loads(stdout)
+        self.assertEqual(result, validate_stix_bundle(bundle))
+        self.assertTrue(result["valid"])
+
+    def test_validate_stix_invalid_bundle_exits_1(self) -> None:
+        bundle = {
+            "type": "bundle",
+            "id": "bundle--not-a-uuid",
+            "objects": [
+                {"type": "ipv4-addr", "spec_version": "2.1",
+                 "id": "ipv4-addr--x", "value": "999.1.1.1"},
+            ],
+        }
+        path = self.dir / "bad.json"
+        path.write_text(json.dumps(bundle), encoding="utf-8")
+        stdout, stderr, code = _run_cli(["validate-stix", str(path)])
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        result = json.loads(stdout)
+        self.assertEqual(result, validate_stix_bundle(bundle))
+        self.assertFalse(result["valid"])
+        self.assertTrue(result["errors"])
 
 
 if __name__ == "__main__":

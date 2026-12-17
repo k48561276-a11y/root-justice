@@ -58,6 +58,24 @@ def _run_cli(argv: list[str]) -> str:
     return buf.getvalue()
 
 
+def _run_cli_with_code(argv: list[str]) -> tuple[str, int]:
+    """Like :func:`_run_cli` but also return the exit code (0 if no SystemExit)."""
+    code = 0
+    buf = io.StringIO()
+    import sys
+
+    old = sys.argv
+    sys.argv = ["root-justice"] + argv
+    try:
+        with contextlib.redirect_stdout(buf):
+            cli.main()
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 1
+    finally:
+        sys.argv = old
+    return buf.getvalue(), code
+
+
 class TestEvidenceRotation(unittest.TestCase):
     def test_no_max_bytes_never_rotates(self) -> None:
         """Default construction (no max_bytes) is unchanged: no archive is made."""
@@ -160,10 +178,11 @@ class TestCliCommands(unittest.TestCase):
             verify_out = json.loads(_run_cli(["verify-bundle", str(target), "--key", key]))
             self.assertTrue(verify_out["valid"])
 
-            # Tamper and confirm the CLI reports invalid.
+            # Tamper and confirm the CLI reports invalid and exits 1 (issue #11).
             target.write_text("tampered\n", encoding="utf-8")
-            verify_out = json.loads(_run_cli(["verify-bundle", str(target), "--key", key]))
-            self.assertFalse(verify_out["valid"])
+            stdout, code = _run_cli_with_code(["verify-bundle", str(target), "--key", key])
+            self.assertEqual(code, 1)
+            self.assertFalse(json.loads(stdout)["valid"])
 
     def test_dashboard_renders_html_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
