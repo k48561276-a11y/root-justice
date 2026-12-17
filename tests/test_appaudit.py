@@ -10,7 +10,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from artex_antidote import appcli, cli, signing
+from artex_antidote import cli, signing
 from artex_antidote.appaudit import (
     REDACTED,
     AppAuditError,
