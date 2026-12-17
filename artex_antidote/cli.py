@@ -253,7 +253,7 @@ def main() -> None:
     cov.add_argument("--markdown", action="store_true", help="Render Markdown instead of JSON")
 
     dmo = sub.add_parser("demo",
-                         help="Run a local 100% offline loopback showcase of the shield, decoys, and evidence chain")
+                         help="Run a local fully offline loopback showcase of the shield, decoys, and evidence chain")
     dmo.add_argument("--port", type=int, default=0,
                      help="Loopback port on 127.0.0.1 for the demo shield (default: 0 for ephemeral)")
     dmo.add_argument("--out-dir", default="",
