@@ -89,6 +89,54 @@ class RenderDashboardTests(unittest.TestCase):
         self.assertIn("192.0.2.1", html)
         self.assertIn("55", html)
 
+    def test_renders_all_five_operator_panels_and_escapes_hostile_fields(self):
+        stats = {
+            **_sample_stats(),
+            "ip_attribution": [
+                {
+                    "ip": "203.0.113.9",
+                    "count": 88,
+                    "confidence": "socket",
+                    "asn": "AS64500",
+                    "org": "Example<script>Org",
+                    "peak_severity": "critical",
+                }
+            ],
+            "reason_counts": {"canary_probe:/.env": 12, "sql_injection": 7},
+            "recent_events": [
+                {
+                    "timestamp_utc": "2026-12-19T20:00:00.000Z",
+                    "severity": "critical",
+                    "method": "GET",
+                    "path": "/.env?<img src=x onerror=alert(1)>",
+                    "attributed_ip": "203.0.113.9",
+                    "attributed_confidence": "socket",
+                    "action": "tarpit",
+                    "reasons": ["canary_probe:/.env"],
+                }
+            ],
+            "window_counts": {"last_1h": 5, "last_24h": 42, "last_7d": 100, "all_time": 137},
+            "chain_head_hash": "abcdef0123456789fedcba9876543210",
+            "witness_status": "anchored (s3-worm)",
+            "bundle_ready": True,
+            "refresh_seconds": 30,
+        }
+        html = render_dashboard(stats)
+        self.assertIn('http-equiv="refresh" content="30"', html)
+        self.assertIn("canary_probe:/.env", html)
+        self.assertIn("sql_injection", html)
+        self.assertIn("AS64500", html)
+        self.assertIn("abcdef0123456789...", html)
+        self.assertIn("anchored (s3-worm)", html)
+        self.assertIn("STIX/IC3 BUNDLE: READY FOR HUMAN REVIEW", html)
+        self.assertIn("tarpit", html)
+        # Strict XSS & zero-script guarantees preserved
+        self.assertNotIn("<script", html.lower())
+        self.assertNotIn("<img", html.lower())
+        self.assertIn("&lt;img src=x onerror=alert(1)&gt;", html)
+        self.assertNotIn("http://", html)
+        self.assertNotIn("https://", html)
+
 
 class BuildStatsTests(unittest.TestCase):
     def _store_with_records(self, path):
