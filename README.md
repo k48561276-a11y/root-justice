@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License">
   <img src="https://img.shields.io/badge/python-3.10%2B-blue.svg" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/dependencies-stdlib%20only-brightgreen.svg" alt="Standard library only">
-  <img src="https://img.shields.io/badge/tests-580%2B%20passing-brightgreen.svg" alt="580+ tests passing">
+  <img src="https://img.shields.io/badge/tests-590%2B%20passing-brightgreen.svg" alt="590+ tests passing">
   <a href="https://github.com/qanvass/root-justice/pkgs/container/root-justice"><img src="https://img.shields.io/badge/docker-ghcr.io-2496ED.svg" alt="Docker GHCR"></a>
   <a href="https://github.com/qanvass/root-justice/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome"></a>
   <img src="https://img.shields.io/badge/a11y-WCAG%202.2%20AA-blueviolet.svg" alt="WCAG 2.2 AA">
@@ -74,9 +74,9 @@ Built for **both businesses and everyday consumers** — zero JavaScript, 100% o
   </tr>
 </table>
 
-- **Everyday consumers (1 command):** `root-justice quickstart` — checks local AI ports and opens the sunlit dashboard in your browser.
-- **Developers:** `GET /api/v1/stats` (loopback-only JSON API), `root-justice audit-host --ai-ports --model <path>`, and non-root `docker compose up`.
-- **Businesses & contributors:** Open plug-in homes ready for [IdP/EDR Timeline (#42)](https://github.com/qanvass/root-justice/issues/42), [CISA KEV Patch Watch (#44)](https://github.com/qanvass/root-justice/issues/44), [Voice/Screen-Reader CLI (#45)](https://github.com/qanvass/root-justice/issues/45), and [OCSF/SIEM Export (#47)](https://github.com/qanvass/root-justice/issues/47) — browse all [`help wanted` & `good first issue`](https://github.com/qanvass/root-justice/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) tasks.
+- **Everyday consumers (1 command):** `root-justice quickstart` — checks local AI ports (loopback vs LAN-reachable) and opens the sunlit dashboard in your browser.
+- **Developers:** `GET /api/v1/stats` (loopback-only JSON API), `root-justice audit-host --ai-ports --model <path>`, `root-justice kev-watch --inventory owned.json --kev-file kev.csv`, and non-root `docker compose up`.
+- **Businesses & contributors:** CISA KEV matching for operator-owned inventory ships as `kev-watch`. Open plug-in homes remain for [IdP/EDR Timeline (#42)](https://github.com/qanvass/root-justice/issues/42), [Voice/Screen-Reader CLI (#45)](https://github.com/qanvass/root-justice/issues/45), and [OCSF/SIEM Export (#47)](https://github.com/qanvass/root-justice/issues/47) — browse all [`help wanted` & `good first issue`](https://github.com/qanvass/root-justice/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) tasks.
 
 ## How it works
 
@@ -168,7 +168,9 @@ root-justice serve \
   --intel blocklist.txt \          # threat-intel feed (file or URL, repeatable)
   --db state.sqlite3 \             # persist blocks/patches across restarts
   --webhook https://hooks.example/… \  # alert on high/critical streams
-  --no-decoy --no-tarpit           # opt OUT of deception (both on by default in enforce)
+  --no-decoy --no-tarpit \         # opt OUT of deception (both on by default in enforce)
+  --wordpress-canaries \           # opt IN: treat /wp-admin as a honeypot (off by default)
+  --luci-admin-canary              # opt IN: treat /cgi-bin/luci as a SOHO probe (off by default)
 ```
 Health/ops endpoints are served automatically: `GET /healthz`, `/readyz`, and
 `/dashboard`. **`/dashboard` is loopback-gated and unauthenticated** — it only
@@ -178,6 +180,9 @@ network or terminate a proxy in front of it; reach it over an SSH tunnel instead
 **Everything else:**
 ```bash
 root-justice audit-host                                   # local Artex listeners (:8787/:8788)
+root-justice audit-host --ai-ports                        # local AI/dev ports + loopback vs LAN bind
+root-justice kev-watch --inventory owned.json --kev-file kev.csv   # owned-asset CISA KEV match (offline)
+root-justice kev-watch --inventory owned.json --fetch     # opt-in: download the public CISA KEV CSV
 root-justice attribute --ip <ip>                          # RDAP + ASN
 root-justice verify-evidence --evidence <ledger>          # hash-chain integrity
 root-justice export-report --evidence <ledger> --enrich --reviewed-by "Your Name"
@@ -264,6 +269,10 @@ machine-readable JSON (with a status rollup) or `--markdown` for this table:
 | lookalike_domains | Lookalike / homoglyph phishing-domain registration | domainwatch | partial | Domainwatch monitors for newly registered lookalikes of the operator's brands and raises alerts, but registration and takedown of third-party domains remain outside this package's control. |
 | keystroke_injection | USB keystroke-injection (HID) attacks on endpoints | hardening advisory (endpoint) | advisory | Root Justice ships endpoint hardening guidance (USB/HID policy, device allowlisting, screen lock) but performs no live USB enforcement itself. |
 | wifi_cracking | Wi-Fi handshake capture & WPA passphrase cracking | hardening advisory (wifi) | advisory | Root Justice advises on Wi-Fi hardening (WPA3, long passphrases, management-frame protection) for the operator's own networks but does not operate the radio or block captures. |
+| prompt_injection | Prompt-injection and encoded AI-agent hijack probes | shield signatures + request canonicalization | partial | The edge shield URL-decodes path, body, and selected headers and flags known prompt-injection families, but it cannot see every downstream model prompt or jailbreak phrasing. |
+| soho_edge_exploits | SOHO router / gateway exploit-path probing | shield SOHO signatures + opt-in LuCI canary | partial | Known /goform and /HNAP1 exploit paths are scored on the operator's own edge. Real OpenWrt LuCI stays allowed unless the operator opts into the LuCI canary. |
+| exposed_ai_ports | LAN/WAN exposure of local AI, MCP, and model-dev ports | host_audit listen-table exposure check | partial | A read-only local listen-table check reports whether Ollama, Langflow, LiteLLM, n8n and similar ports are loopback-only or LAN-reachable. It does not rebind services or scan other hosts. |
+| kev_owned_inventory | Unpatched CISA Known Exploited Vulnerabilities on owned assets | kev_watch owned-inventory matcher | advisory | Operators declare the products they own and match them against a local CISA KEV CSV (or an opt-in CISA download). The watch never probes a router or AI server and does not apply patches itself. |
 
 Every control above acts only on assets the operator owns or controls; none
 probes, attacks, or reaches out to a third party.
@@ -288,7 +297,7 @@ and keep the unauthenticated `/dashboard` off the network.
 ## Test
 
 ```bash
-python -m unittest discover -s tests -v      # 460+ tests
+python -m unittest discover -s tests -v      # 590+ tests
 ```
 
 ## Integration points (for the Go/Coraza core & CrowdSec)

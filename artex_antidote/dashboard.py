@@ -196,7 +196,7 @@ def build_stats(
                 "attributed_ip": str(r.get("attributed_ip") or ""),
                 "attributed_confidence": str(r.get("attributed_confidence") or ""),
                 "action": str(r.get("action") or r.get("recommended_action") or ("enforce" if enforce and r.get("severity", "none") != "none" else "log")),
-                "reasons": [str(x) for x in list(raw_reasons)[:3]],
+                "reasons": [str(x) for x in list(raw_reasons)[:8]],
                 "is_reportable": bool(r.get("is_reportable")),
             }
         )
@@ -265,6 +265,11 @@ def _sev_badge(sev: Any) -> str:
 def _explain_reason(rule: str) -> Tuple[str, str]:
     """Translate a technical detection rule into a plain-English (title, explanation) pair."""
     low = str(rule or "").lower()
+    if "wp-admin" in low or "wp-login" in low:
+        return (
+            "WordPress Admin Probe",
+            "Probed a WordPress admin path that this shield is treating as a honeypot.",
+        )
     if "canary" in low or ".env" in low or "secret" in low or "credential" in low:
         return (
             "Secret Password / API-Key Thief",
@@ -314,6 +319,11 @@ def _explain_reason(rule: str) -> Tuple[str, str]:
         return (
             "Remote Takeover Attempt",
             "Tried to run unauthorized commands directly on your server.",
+        )
+    if "exploit_probe_pattern" in low:
+        return (
+            "Exploit Payload Probe",
+            "Sent a known attack payload that the shield decoded and matched.",
         )
     if "brute" in low or "login" in low or "auth" in low:
         return (
@@ -452,7 +462,12 @@ def _build_mascot_squad(
 
     ha = host_audit_data if isinstance(host_audit_data, dict) else {}
     ha_ports = [p for p in (ha.get("ports") or []) if isinstance(p, dict)]
-    ha_open = sum(1 for p in ha_ports if p.get("listening"))
+    ha_open = sum(
+        1
+        for p in ha_ports
+        if str(p.get("exposure") or "") == "lan_or_wan"
+        or (p.get("listening") and not p.get("exposure"))
+    )
     ha_models = [m for m in (ha.get("models") or []) if isinstance(m, dict)]
     ha_unsafe_models = sum(1 for m in ha_models if not m.get("safe_format", True))
     ha_alerts = ha_open + ha_unsafe_models
@@ -627,7 +642,7 @@ def _build_mascot_squad(
             "name": "Patch Badger",
             "role": "Tracks CISA KEV active exploits",
             "active": len(kevs) > 0,
-            "status": f"Flagged ({len(kevs)} KEVs)" if kevs else "Open home · Issue #44",
+            "status": f"Flagged ({len(kevs)} KEVs)" if kevs else "Ready (CISA KEV)",
             "anim": "anim-kev",
             "tone": "ms-indigo",
             "svg": (
@@ -888,8 +903,14 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
     ha_ports = [p for p in (host_audit_data.get("ports") or []) if isinstance(p, dict)]
     ha_models = [m for m in (host_audit_data.get("models") or []) if isinstance(m, dict)]
     ha_open = [p for p in ha_ports if p.get("listening")]
+    ha_lan = [p for p in ha_ports if str(p.get("exposure") or "") == "lan_or_wan"]
     ha_unsafe = [m for m in ha_models if not m.get("safe_format", True)]
-    if ha_open or ha_unsafe:
+    if ha_lan:
+        host_audit_summary = (
+            f"Attention: {len(ha_lan)} LAN/WAN-reachable AI/dev port(s), "
+            f"{len(ha_unsafe)} risky model file(s)"
+        )
+    elif ha_open or ha_unsafe:
         host_audit_summary = f"Attention: {len(ha_open)} open local AI/dev port(s), {len(ha_unsafe)} risky model file(s)"
     elif ha_ports or ha_models:
         host_audit_summary = f"Clean ({len(ha_ports)} ports + {len(ha_models)} model files checked)"
@@ -904,7 +925,7 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
     kev_summary = (
         f"Active: {len(kev_alerts)} CISA KEV match(es) needing patch review"
         if kev_alerts
-        else "Not connected — contributor home ready (Issue #44 · CISA KEV feed)"
+        else "Not connected — run root-justice kev-watch with your owned inventory"
     )
     brief_summary = "WCAG 2.2 AA dashboard active · CLI voice narrator home ready (Issue #45)"
     mascot_cards_html = "\n".join(

