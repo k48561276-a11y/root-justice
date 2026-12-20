@@ -129,7 +129,11 @@ class RenderDashboardTests(unittest.TestCase):
         self.assertIn("abcdef0123456789...", html)
         self.assertIn("anchored (s3-worm)", html)
         self.assertIn("STIX/IC3 BUNDLE: READY FOR HUMAN REVIEW", html)
-        self.assertIn("tarpit", html)
+        self.assertIn("Trapped &amp; slowed down", html)
+        self.assertIn("Secret Password / API-Key Thief", html)
+        self.assertIn("Database Break-In Attempt", html)
+        self.assertIn("PROTECTED", html)
+        self.assertIn("What you should do next:", html)
         # Strict XSS & zero-script guarantees preserved
         self.assertNotIn("<script", html.lower())
         self.assertNotIn("<img", html.lower())

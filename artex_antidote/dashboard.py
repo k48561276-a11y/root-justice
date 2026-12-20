@@ -262,6 +262,127 @@ def _sev_badge(sev: Any) -> str:
     return f'<span class="sev sev-{cls}">{_e(s)}</span>'
 
 
+def _explain_reason(rule: str) -> Tuple[str, str]:
+    """Translate a technical detection rule into a plain-English (title, explanation) pair."""
+    low = str(rule or "").lower()
+    if "canary" in low or ".env" in low or "secret" in low or "credential" in low:
+        return (
+            "Secret Password / API-Key Thief",
+            "Tried to read hidden password or API-key files (like .env) on your server.",
+        )
+    if "sql" in low or "sqli" in low:
+        return (
+            "Database Break-In Attempt",
+            "Tried to trick your website into leaking user accounts or database records.",
+        )
+    if "traversal" in low or "passwd" in low or "lfi" in low:
+        return (
+            "Server File Break-In",
+            "Tried to jump outside your website folder to read private system files.",
+        )
+    if "ai_agent" in low or "burst" in low or "llm" in low or "artex" in low:
+        return (
+            "Automated AI Hacking Bot",
+            "An automated bot rapidly probed multiple pages looking for security weak spots.",
+        )
+    if "xss" in low or "script" in low:
+        return (
+            "Malicious Script Injection",
+            "Tried to sneak harmful code into a page to hijack visitor sessions.",
+        )
+    if "ssrf" in low or "metadata" in low:
+        return (
+            "Internal Network Probe",
+            "Tried to trick your server into exposing internal cloud or private network data.",
+        )
+    if "rce" in low or "cmd" in low or "shell" in low or "exec" in low:
+        return (
+            "Remote Takeover Attempt",
+            "Tried to run unauthorized commands directly on your server.",
+        )
+    if "brute" in low or "login" in low or "auth" in low:
+        return (
+            "Password Guessing Attack",
+            "Repeatedly tried logins to break into an account.",
+        )
+    if "exploit" in low or "scanner" in low or "probe" in low:
+        return (
+            "Automated Vulnerability Scanner",
+            "Scanned your site for known software weaknesses.",
+        )
+    return (
+        "Suspicious Automated Activity",
+        f"Triggered defensive rule ({rule}).",
+    )
+
+
+def _explain_action(action: str) -> str:
+    """Translate an internal containment action into plain English."""
+    low = str(action or "").lower().strip()
+    mapping = {
+        "block": "Blocked completely",
+        "blocked": "Blocked completely",
+        "tarpit": "Trapped & slowed down",
+        "decoy": "Fed fake decoy data",
+        "enforce": "Stopped automatically",
+        "warn": "Served legal warning",
+        "log": "Watched only (not blocked)",
+    }
+    return mapping.get(low, action or "Watched only")
+
+
+def _build_plain_summary(
+    *,
+    flagged: int,
+    reportable: int,
+    blocked: int,
+    enforce: bool,
+    intact: bool,
+    reason_items: List[Tuple[str, Any]],
+) -> Tuple[str, str, str, str, List[str]]:
+    """Return (css_class, headline, subline, next_step, plain_bullets)."""
+    if not intact:
+        cls = "verdict-danger"
+        headline = "ACTION NEEDED — Evidence log integrity check failed"
+        subline = "One or more saved security records were modified after being written."
+        next_step = "Inspect your server immediately and preserve backups before rotating keys."
+    elif flagged == 0:
+        cls = "verdict-safe"
+        headline = "ALL CLEAR — No active attacks detected"
+        subline = "Your server is quiet and Root Justice is standing guard."
+        next_step = "No action needed. Everything is running normally."
+    elif enforce:
+        cls = "verdict-protected"
+        headline = f"PROTECTED — {flagged} automated attack{'s' if flagged != 1 else ''} stopped"
+        subline = (
+            f"Automated scanners or bots probed your site, and Root Justice blocked/contained them automatically "
+            f"({blocked} source IP{'s' if blocked != 1 else ''} currently blocked)."
+        )
+        next_step = (
+            "No panic needed — attacks were contained automatically. "
+            + (
+                f"{reportable} high-confidence event{'s are' if reportable != 1 else ' is'} sealed and ready if you want to report repeat attackers to your host or FBI IC3."
+                if reportable > 0
+                else "Keep monitoring; no report needed yet."
+            )
+        )
+    else:
+        cls = "verdict-warn"
+        headline = f"WATCH-ONLY WARNING — {flagged} suspicious probe{'s' if flagged != 1 else ''} detected (not blocked yet)"
+        subline = "Root Justice caught suspicious traffic, but is currently running in Log-Only mode so requests were only recorded."
+        next_step = "Restart Root Justice with --enforce if you want it to automatically block and trap these attackers."
+
+    bullets: List[str] = []
+    seen_titles = set()
+    for rule, count in reason_items[:4]:
+        title, desc = _explain_reason(str(rule))
+        if title in seen_titles:
+            continue
+        seen_titles.add(title)
+        bullets.append(f"<b>{_e(title)} ({_e(count)}&times;):</b> {_e(desc)}")
+    return cls, headline, subline, next_step, bullets
+
+
 def render_dashboard(stats: Dict[str, Any]) -> str:
     """Render a self-contained HTML operator dashboard from a ``stats`` dict.
 
@@ -417,6 +538,7 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
             conf = str(ev.get("attributed_confidence") or "")
             ip_label = f"{ip} ({conf})" if conf else ip
             action = str(ev.get("action") or "log")
+            action_plain = _explain_action(action)
             reasons = ev.get("reasons") or []
             if isinstance(reasons, str):
                 reasons = [reasons]
@@ -427,11 +549,25 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
                 f'<td class="mono">{_e(req_str)}</td>'
                 f'<td class="mono">{_e(ip_label)}</td>'
                 f'<td>{_e(reasons_str)}</td>'
-                f'<td><span class="act">{_e(action)}</span></td></tr>'
+                f'<td><span class="act">{_e(action_plain)}</span></td></tr>'
             )
         event_rows = "\n".join(ev_rows_list) if ev_rows_list else '        <tr><td colspan="6" class="empty">No recent events recorded.</td></tr>'
     else:
         event_rows = '        <tr><td colspan="6" class="empty">No recent events recorded.</td></tr>'
+
+    verdict_cls, verdict_head, verdict_sub, verdict_next, plain_bullets = _build_plain_summary(
+        flagged=flagged,
+        reportable=reportable,
+        blocked=blocked,
+        enforce=enforce,
+        intact=intact,
+        reason_items=reason_items,
+    )
+    plain_list_html = (
+        '<ul class="plain-list">' + "".join(f"<li>{b}</li>" for b in plain_bullets) + "</ul>"
+        if plain_bullets
+        else ""
+    )
 
     return f"""<!doctype html>
 <html lang="en">
@@ -497,6 +633,16 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
   .posture-kv {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; font-size: 12.5px; }}
   .kv-box {{ background: #0f1419; border: 1px solid #21262d; border-radius: 8px; padding: 10px 12px; }}
   .kv-k {{ color: #8b949e; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; margin-bottom: 4px; }}
+  .verdict {{ border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; border: 1px solid #30363d; }}
+  .verdict-safe {{ background: #102418; border-color: #238636; }}
+  .verdict-protected {{ background: #112238; border-color: #1f6feb; }}
+  .verdict-warn {{ background: #2c2208; border-color: #d29922; }}
+  .verdict-danger {{ background: #331317; border-color: #f85149; }}
+  .verdict-title {{ font-size: 16px; font-weight: 800; margin-bottom: 4px; color: #fff; }}
+  .verdict-sub {{ font-size: 13px; color: #c9d1d9; margin-bottom: 10px; }}
+  .plain-list {{ margin: 0 0 10px 18px; padding: 0; font-size: 13px; color: #e6edf3; }}
+  .plain-list li {{ margin-bottom: 4px; }}
+  .verdict-next {{ font-size: 12.5px; color: #9ecbff; background: rgba(15, 20, 25, 0.55); padding: 8px 12px; border-radius: 6px; }}
   footer {{ color: #6e7681; font-size: 11px; margin-top: 8px; }}
 </style>
 </head>
@@ -508,6 +654,13 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
     <span class="banner {mode_class}">MODE: {_e(mode_label)}</span>
     <span class="banner {chain_class}">EVIDENCE CHAIN: {_e(chain_label)}</span>
     <span class="banner {bundle_class}">{_e(bundle_label)}</span>
+  </div>
+
+  <div class="verdict {verdict_cls}">
+    <div class="verdict-title">{_e(verdict_head)}</div>
+    <div class="verdict-sub">{_e(verdict_sub)}</div>
+    {plain_list_html}
+    <div class="verdict-next"><b>What you should do next:</b> {_e(verdict_next)}</div>
   </div>
 
   <div class="window-bar">
