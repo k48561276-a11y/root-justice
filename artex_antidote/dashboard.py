@@ -407,6 +407,151 @@ def _threat_icon_cls(title: str) -> Tuple[str, str]:
     )
 
 
+def _build_mascot_squad(
+    *,
+    blocked: int,
+    flagged: int,
+    verified: int,
+    intact: bool,
+    witness_status: str,
+    recent_events: List[Dict[str, Any]],
+    reason_items: List[Tuple[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Compute live active/standby status and custom inline-SVG avatar heads for all 6 defenders."""
+    actions = [str(ev.get("action") or "").lower() for ev in recent_events if isinstance(ev, dict)]
+    reason_keys = " ".join(str(r).lower() for r, _ in reason_items)
+
+    shield_hits = blocked + sum(1 for a in actions if a in ("block", "blocked", "enforce"))
+    tarpit_hits = sum(1 for a in actions if a == "tarpit")
+    decoy_hits = sum(1 for a in actions if a == "decoy")
+    swarm_hits = sum(
+        int(c or 0)
+        for r, c in reason_items
+        if any(k in str(r).lower() for k in ("swarm", "burst", "ai_agent", "scanner", "bot"))
+    )
+    detect_hits = flagged
+    witness_active = bool(intact and (verified > 0 or "anchor" in witness_status.lower() or "ok" in witness_status.lower()))
+
+    return [
+        {
+            "module": "shield.py",
+            "name": "Captain Bulwark",
+            "role": "Blocks bad IPs at the door",
+            "active": shield_hits > 0,
+            "status": f"Blocking ({blocked} IPs)" if shield_hits > 0 else "Standing guard",
+            "anim": "anim-shield",
+            "tone": "ms-emerald",
+            "svg": (
+                '<svg viewBox="0 0 64 64" width="54" height="54" aria-hidden="true">'
+                '<path d="M32 6 L54 14 V32 C54 46 44 55 32 59 C20 55 10 46 10 32 V14 Z" fill="#10B981" stroke="#065F46" stroke-width="2.5"/>'
+                '<path d="M32 11 L49 17 V31 C49 42 41 49 32 53 C23 49 15 42 15 31 V17 Z" fill="#D1FAE5"/>'
+                '<circle cx="25" cy="30" r="3.2" fill="#064E3B"/><circle cx="39" cy="30" r="3.2" fill="#064E3B"/>'
+                '<circle cx="26" cy="29" r="1" fill="#fff"/><circle cx="40" cy="29" r="1" fill="#fff"/>'
+                '<path d="M26 39 Q32 44 38 39" fill="none" stroke="#065F46" stroke-width="2.8" stroke-linecap="round"/>'
+                '<path d="M24 18 H40" stroke="#059669" stroke-width="3" stroke-linecap="round"/>'
+                '</svg>'
+            ),
+        },
+        {
+            "module": "tarpit.py",
+            "name": "Sticky Goo",
+            "role": "Traps & slows bots in honey",
+            "active": tarpit_hits > 0,
+            "status": f"Trapping ({tarpit_hits} caught)" if tarpit_hits > 0 else "Ready to trap",
+            "anim": "anim-tarpit",
+            "tone": "ms-amber",
+            "svg": (
+                '<svg viewBox="0 0 64 64" width="54" height="54" aria-hidden="true">'
+                '<path d="M12 38 C12 22 20 12 32 12 C44 12 52 22 52 38 C52 49 46 54 39 52 C36 56 28 56 25 52 C18 54 12 49 12 38 Z" fill="#F59E0B" stroke="#92400E" stroke-width="2.5"/>'
+                '<ellipse cx="22" cy="22" rx="4" ry="2.2" fill="#FEF3C7" transform="rotate(-25 22 22)"/>'
+                '<circle cx="24" cy="34" r="3.4" fill="#451A03"/><circle cx="40" cy="34" r="3.4" fill="#451A03"/>'
+                '<circle cx="25" cy="33" r="1.1" fill="#fff"/><circle cx="41" cy="33" r="1.1" fill="#fff"/>'
+                '<path d="M27 42 Q32 46 37 42" fill="none" stroke="#451A03" stroke-width="2.6" stroke-linecap="round"/>'
+                '<circle cx="48" cy="54" r="3.5" fill="#FBBF24" stroke="#92400E" stroke-width="1.5"/>'
+                '</svg>'
+            ),
+        },
+        {
+            "module": "decoy.py",
+            "name": "Trickster Fox",
+            "role": "Feeds hackers fake decoys",
+            "active": decoy_hits > 0,
+            "status": f"Fooling ({decoy_hits} decoyed)" if decoy_hits > 0 else "Hiding decoys",
+            "anim": "anim-decoy",
+            "tone": "ms-coral",
+            "svg": (
+                '<svg viewBox="0 0 64 64" width="54" height="54" aria-hidden="true">'
+                '<polygon points="14,12 26,24 14,32" fill="#F97316" stroke="#9A3412" stroke-width="2.4" stroke-linejoin="round"/>'
+                '<polygon points="50,12 38,24 50,32" fill="#F97316" stroke="#9A3412" stroke-width="2.4" stroke-linejoin="round"/>'
+                '<path d="M14 28 C14 20 22 18 32 18 C42 18 50 20 50 28 C50 42 40 54 32 56 C24 54 14 42 14 28 Z" fill="#FB923C" stroke="#9A3412" stroke-width="2.4"/>'
+                '<path d="M18 35 Q32 45 46 35 Q40 52 32 54 Q24 52 18 35 Z" fill="#FFF7ED"/>'
+                '<circle cx="24" cy="33" r="3" fill="#431407"/><path d="M36 33 Q40 30 44 33" fill="none" stroke="#431407" stroke-width="2.6" stroke-linecap="round"/>'
+                '<polygon points="29,43 35,43 32,47" fill="#431407"/>'
+                '</svg>'
+            ),
+        },
+        {
+            "module": "swarm.py",
+            "name": "Scout Bee",
+            "role": "Spots coordinated bot swarms",
+            "active": swarm_hits > 0 or ("burst" in reason_keys),
+            "status": f"Tracking ({swarm_hits} bursts)" if swarm_hits > 0 else "Scanning sky",
+            "anim": "anim-swarm",
+            "tone": "ms-gold",
+            "svg": (
+                '<svg viewBox="0 0 64 64" width="54" height="54" aria-hidden="true">'
+                '<ellipse cx="18" cy="24" rx="10" ry="6" fill="#E0F2FE" stroke="#0284C7" stroke-width="2" transform="rotate(-25 18 24)"/>'
+                '<ellipse cx="46" cy="24" rx="10" ry="6" fill="#E0F2FE" stroke="#0284C7" stroke-width="2" transform="rotate(25 46 24)"/>'
+                '<circle cx="32" cy="36" r="18" fill="#FACC15" stroke="#713F12" stroke-width="2.5"/>'
+                '<path d="M16 32 H48 M16 40 H48" stroke="#422006" stroke-width="4"/>'
+                '<circle cx="26" cy="29" r="2.8" fill="#1C1917"/><circle cx="38" cy="29" r="2.8" fill="#1C1917"/>'
+                '<path d="M25 18 Q22 11 18 11 M39 18 Q42 11 46 11" fill="none" stroke="#713F12" stroke-width="2.2" stroke-linecap="round"/>'
+                '<circle cx="18" cy="11" r="2.2" fill="#F59E0B"/><circle cx="46" cy="11" r="2.2" fill="#F59E0B"/>'
+                '</svg>'
+            ),
+        },
+        {
+            "module": "appdetect.py",
+            "name": "Inspector Owl",
+            "role": "Catches break-in payloads",
+            "active": detect_hits > 0,
+            "status": f"Caught {detect_hits} probes" if detect_hits > 0 else "Watching traffic",
+            "anim": "anim-detect",
+            "tone": "ms-sky",
+            "svg": (
+                '<svg viewBox="0 0 64 64" width="54" height="54" aria-hidden="true">'
+                '<circle cx="32" cy="35" r="20" fill="#0EA5E9" stroke="#075985" stroke-width="2.5"/>'
+                '<polygon points="15,20 23,14 24,24" fill="#0284C7" stroke="#075985" stroke-width="2" stroke-linejoin="round"/>'
+                '<polygon points="49,20 41,14 40,24" fill="#0284C7" stroke="#075985" stroke-width="2" stroke-linejoin="round"/>'
+                '<circle cx="24" cy="33" r="7.5" fill="#FFF" stroke="#075985" stroke-width="2.2"/>'
+                '<circle cx="40" cy="33" r="8.5" fill="#E0F2FE" stroke="#F59E0B" stroke-width="2.8"/>'
+                '<circle cx="25" cy="33" r="3" fill="#0C4A6E"/><circle cx="40" cy="33" r="3.4" fill="#0C4A6E"/>'
+                '<polygon points="29,41 35,41 32,46" fill="#F59E0B" stroke="#92400E" stroke-width="1.5"/>'
+                '</svg>'
+            ),
+        },
+        {
+            "module": "appwitness.py",
+            "name": "Notary Seal",
+            "role": "Locks tamper-proof receipts",
+            "active": witness_active,
+            "status": f"Sealed ({verified} recs)" if witness_active else "Awaiting records",
+            "anim": "anim-witness",
+            "tone": "ms-violet",
+            "svg": (
+                '<svg viewBox="0 0 64 64" width="54" height="54" aria-hidden="true">'
+                '<circle cx="32" cy="32" r="20" fill="#8B5CF6" stroke="#4C1D95" stroke-width="2.5"/>'
+                '<circle cx="32" cy="32" r="14.5" fill="#EDE9FE" stroke="#7C3AED" stroke-width="1.8" stroke-dasharray="3 2"/>'
+                '<circle cx="26" cy="29" r="2.6" fill="#4C1D95"/><circle cx="38" cy="29" r="2.6" fill="#4C1D95"/>'
+                '<path d="M26 37 Q32 42 38 37" fill="none" stroke="#4C1D95" stroke-width="2.5" stroke-linecap="round"/>'
+                '<circle cx="47" cy="47" r="8" fill="#10B981" stroke="#065F46" stroke-width="2"/>'
+                '<path d="M43.5 47 L46 49.5 L51 44.5" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>'
+                '</svg>'
+            ),
+        },
+    ]
+
+
 def render_dashboard(stats: Dict[str, Any]) -> str:
     """Render a self-contained HTML operator dashboard from a ``stats`` dict.
 
@@ -629,6 +774,26 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
 
     shield_svg = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>'
 
+    mascots = _build_mascot_squad(
+        blocked=blocked,
+        flagged=flagged,
+        verified=verified,
+        intact=intact,
+        witness_status=witness_status,
+        recent_events=recent_events,
+        reason_items=reason_items,
+    )
+    mascot_cards_html = "\n".join(
+        f'      <div class="mascot-card {m["tone"]} {"is-active" if m["active"] else "is-idle"}">'
+        f'<div class="mascot-av {m["anim"]}">{m["svg"]}</div>'
+        f'<div class="mascot-name">{_e(m["name"])}</div>'
+        f'<div class="mascot-mod mono">{_e(m["module"])}</div>'
+        f'<div class="mascot-role">{_e(m["role"])}</div>'
+        f'<div class="mascot-stat"><span class="m-dot"></span>{_e(m["status"])}</div>'
+        f'</div>'
+        for m in mascots
+    )
+
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -807,6 +972,51 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
   .m-meta {{ font-size: 12px; color: var(--ink-2); word-break: break-word; }}
   .m-foot {{ font-size: 12px; }}
 
+  /* Animated Defender Mascot Squad (pure CSS @keyframes, zero JS) */
+  .mascot-grid {{ display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }}
+  .mascot-card {{
+    background: var(--bg-warm); border: 1.5px solid var(--sand); border-radius: 16px;
+    padding: 14px 10px 12px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 5px;
+    transition: transform 0.2s ease;
+  }}
+  .mascot-card.is-active {{ background: #FFFFFF; box-shadow: 0 6px 18px rgba(28, 25, 23, 0.07); }}
+  .mascot-card.is-active.ms-emerald {{ border-color: #34D399; }}
+  .mascot-card.is-active.ms-amber {{ border-color: #FBBF24; }}
+  .mascot-card.is-active.ms-coral {{ border-color: #FB923C; }}
+  .mascot-card.is-active.ms-gold {{ border-color: #FACC15; }}
+  .mascot-card.is-active.ms-sky {{ border-color: #38BDF8; }}
+  .mascot-card.is-active.ms-violet {{ border-color: #A78BFA; }}
+  .mascot-av {{ width: 60px; height: 60px; display: flex; align-items: center; justify-content: center; }}
+  .mascot-name {{ font-size: 13px; font-weight: 800; color: var(--ink); line-height: 1.2; }}
+  .mascot-mod {{ font-size: 11px; color: var(--ink-2); background: var(--bg-warm); border: 1px solid var(--sand); border-radius: 6px; padding: 1px 6px; }}
+  .mascot-role {{ font-size: 11.5px; color: var(--ink-2); line-height: 1.3; min-height: 30px; }}
+  .mascot-stat {{ display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 9999px; background: #F5F5F4; color: var(--ink-2); }}
+  .is-active .mascot-stat {{ background: var(--emerald-bg); color: var(--emerald-ink); }}
+  .m-dot {{ width: 7px; height: 7px; border-radius: 9999px; background: #A8A29E; }}
+  .is-active .m-dot {{ background: #10B981; animation: m-pulse 1.4s ease-in-out infinite; }}
+
+  @keyframes m-pulse {{ 0%, 100% {{ transform: scale(1); opacity: 1; }} 50% {{ transform: scale(1.45); opacity: 0.55; }} }}
+  @keyframes m-shield {{ 0%, 100% {{ transform: translateY(0) scale(1); }} 40% {{ transform: translateY(-6px) scale(1.06); }} 70% {{ transform: translateY(-2px) scale(1.02); }} }}
+  @keyframes m-tarpit {{ 0%, 100% {{ transform: scale(1, 1); }} 35% {{ transform: scale(1.1, 0.9); }} 70% {{ transform: scale(0.94, 1.07); }} }}
+  @keyframes m-decoy {{ 0%, 100% {{ transform: rotate(0deg); }} 25% {{ transform: rotate(-12deg) translateY(-3px); }} 65% {{ transform: rotate(12deg) translateY(-3px); }} }}
+  @keyframes m-swarm {{ 0%, 100% {{ transform: translate(0, 0) rotate(0deg); }} 25% {{ transform: translate(-4px, -5px) rotate(-6deg); }} 50% {{ transform: translate(4px, -7px) rotate(6deg); }} 75% {{ transform: translate(-2px, -3px) rotate(-4deg); }} }}
+  @keyframes m-detect {{ 0%, 100% {{ transform: rotate(0deg) scale(1); }} 30% {{ transform: rotate(-10deg) scale(1.05); }} 70% {{ transform: rotate(10deg) scale(1.05); }} }}
+  @keyframes m-witness {{ 0%, 100% {{ transform: translateY(0) rotate(0deg); }} 35% {{ transform: translateY(-4px) rotate(5deg); }} 70% {{ transform: translateY(0) rotate(-3deg); }} }}
+
+  .is-active .anim-shield {{ animation: m-shield 1.8s ease-in-out infinite; }}
+  .is-active .anim-tarpit {{ animation: m-tarpit 2.1s ease-in-out infinite; }}
+  .is-active .anim-decoy {{ animation: m-decoy 2.2s ease-in-out infinite; }}
+  .is-active .anim-swarm {{ animation: m-swarm 1.3s ease-in-out infinite; }}
+  .is-active .anim-detect {{ animation: m-detect 2.4s ease-in-out infinite; }}
+  .is-active .anim-witness {{ animation: m-witness 2.5s ease-in-out infinite; }}
+
+  @media (prefers-reduced-motion: reduce) {{
+    .is-active .mascot-av, .is-active .m-dot {{ animation: none !important; }}
+  }}
+
+  @media (max-width: 1120px) {{
+    .mascot-grid {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
+  }}
   @media (max-width: 900px) {{
     .cards {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
     .grid {{ grid-template-columns: 1fr; }}
@@ -816,6 +1026,7 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
     .topbar, .verdict, section {{ padding: 14px 16px; border-radius: 14px; }}
     .verdict-title {{ font-size: 19px; }}
     .window-bar .right {{ margin-left: 0; width: 100%; }}
+    .mascot-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
     .desktop-table {{ display: none; }}
     .mobile-list {{ display: flex; }}
   }}
@@ -850,6 +1061,13 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
     {plain_list_html}
     <div class="verdict-next"><b>What you should do next:</b> {_e(verdict_next)}</div>
   </div>
+
+  <section>
+    <h2>Defense Squad &mdash; Live Mascots</h2>
+    <div class="mascot-grid">
+{mascot_cards_html}
+    </div>
+  </section>
 
   <div class="window-bar">
     <b>WINDOW ACTIVITY</b>

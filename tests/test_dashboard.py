@@ -134,6 +134,10 @@ class RenderDashboardTests(unittest.TestCase):
         self.assertIn("Database Break-In Attempt", html)
         self.assertIn("PROTECTED", html)
         self.assertIn("What you should do next:", html)
+        for mod in ("shield.py", "tarpit.py", "decoy.py", "swarm.py", "appdetect.py", "appwitness.py"):
+            self.assertIn(mod, html)
+        self.assertIn("@keyframes m-shield", html)
+        self.assertIn("prefers-reduced-motion", html)
         # Strict XSS & zero-script guarantees preserved
         self.assertNotIn("<script", html.lower())
         self.assertNotIn("<img", html.lower())
