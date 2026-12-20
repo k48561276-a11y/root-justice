@@ -431,8 +431,11 @@ def _build_mascot_squad(
     witness_status: str,
     recent_events: List[Dict[str, Any]],
     reason_items: List[Tuple[str, Any]],
+    host_audit_data: Optional[Dict[str, Any]] = None,
+    correlated_chains: Optional[List[Dict[str, Any]]] = None,
+    kev_alerts: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
-    """Compute live active/standby status and custom inline-SVG avatar heads for all 6 defenders."""
+    """Compute live active/standby status and custom inline-SVG avatar heads for all 9 defenders."""
     actions = [str(ev.get("action") or "").lower() for ev in recent_events if isinstance(ev, dict)]
     reason_keys = " ".join(str(r).lower() for r, _ in reason_items)
 
@@ -442,10 +445,21 @@ def _build_mascot_squad(
     swarm_hits = sum(
         int(c or 0)
         for r, c in reason_items
-        if any(k in str(r).lower() for k in ("swarm", "burst", "ai_agent", "scanner", "bot"))
+        if any(k in str(r).lower() for k in ("swarm", "burst", "ai_agent", "scanner", "bot", "prompt_injection"))
     )
     detect_hits = flagged
     witness_active = bool(intact and (verified > 0 or "anchor" in witness_status.lower() or "ok" in witness_status.lower()))
+
+    ha = host_audit_data if isinstance(host_audit_data, dict) else {}
+    ha_ports = [p for p in (ha.get("ports") or []) if isinstance(p, dict)]
+    ha_open = sum(1 for p in ha_ports if p.get("listening"))
+    ha_models = [m for m in (ha.get("models") or []) if isinstance(m, dict)]
+    ha_unsafe_models = sum(1 for m in ha_models if not m.get("safe_format", True))
+    ha_alerts = ha_open + ha_unsafe_models
+    ha_checked = len(ha_ports) + len(ha_models)
+
+    chains = [c for c in (correlated_chains or []) if isinstance(c, dict)]
+    kevs = [k for k in (kev_alerts or []) if isinstance(k, dict)]
 
     return [
         {
@@ -561,6 +575,71 @@ def _build_mascot_squad(
                 '<path d="M26 37 Q32 42 38 37" fill="none" stroke="#4C1D95" stroke-width="2.5" stroke-linecap="round"/>'
                 '<circle cx="47" cy="47" r="8" fill="#10B981" stroke="#065F46" stroke-width="2"/>'
                 '<path d="M43.5 47 L46 49.5 L51 44.5" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>'
+                '</svg>'
+            ),
+        },
+        {
+            "module": "host_audit.py",
+            "name": "Radar Hound",
+            "role": "Audits local AI ports & model files",
+            "active": ha_alerts > 0 or ha_checked > 0,
+            "status": (
+                f"Flagged ({ha_alerts} exposed)"
+                if ha_alerts > 0
+                else (f"Clean ({ha_checked} checked)" if ha_checked > 0 else "Ready for local scan")
+            ),
+            "anim": "anim-host",
+            "tone": "ms-teal",
+            "svg": (
+                '<svg viewBox="0 0 64 64" width="54" height="54" aria-hidden="true">'
+                '<path d="M12 24 C10 14 16 10 22 18 L18 32 Z" fill="#0D9488" stroke="#115E59" stroke-width="2.2" stroke-linejoin="round"/>'
+                '<path d="M52 24 C54 14 48 10 42 18 L46 32 Z" fill="#0D9488" stroke="#115E59" stroke-width="2.2" stroke-linejoin="round"/>'
+                '<circle cx="32" cy="36" r="18" fill="#2DD4BF" stroke="#115E59" stroke-width="2.4"/>'
+                '<ellipse cx="32" cy="42" rx="10" ry="7" fill="#CCFBF1"/>'
+                '<circle cx="25" cy="32" r="2.8" fill="#134E4A"/><circle cx="39" cy="32" r="2.8" fill="#134E4A"/>'
+                '<ellipse cx="32" cy="39" rx="3.5" ry="2.4" fill="#134E4A"/>'
+                '<path d="M26 12 Q32 6 38 12" fill="none" stroke="#0F766E" stroke-width="2.2" stroke-linecap="round"/>'
+                '</svg>'
+            ),
+        },
+        {
+            "module": "correlate.py",
+            "name": "Chain Lynx",
+            "role": "Links web, app, IdP & EDR timelines",
+            "active": len(chains) > 0,
+            "status": f"Linked ({len(chains)} chains)" if chains else "Open home · Issue #42",
+            "anim": "anim-correlate",
+            "tone": "ms-rose",
+            "svg": (
+                '<svg viewBox="0 0 64 64" width="54" height="54" aria-hidden="true">'
+                '<polygon points="15,10 25,22 14,28" fill="#F43F5E" stroke="#881337" stroke-width="2.3" stroke-linejoin="round"/>'
+                '<polygon points="49,10 39,22 50,28" fill="#F43F5E" stroke="#881337" stroke-width="2.3" stroke-linejoin="round"/>'
+                '<circle cx="32" cy="36" r="18" fill="#FB7185" stroke="#881337" stroke-width="2.4"/>'
+                '<rect x="19" y="29" width="26" height="9" rx="4.5" fill="#FFF1F2" stroke="#9F1239" stroke-width="2"/>'
+                '<circle cx="26" cy="33.5" r="2.5" fill="#881337"/><circle cx="38" cy="33.5" r="2.5" fill="#881337"/>'
+                '<path d="M29 33.5 H35" stroke="#E11D48" stroke-width="2.2"/>'
+                '<path d="M27 44 Q32 47 37 44" fill="none" stroke="#881337" stroke-width="2.2" stroke-linecap="round"/>'
+                '</svg>'
+            ),
+        },
+        {
+            "module": "kev_watch.py",
+            "name": "Patch Badger",
+            "role": "Tracks CISA KEV active exploits",
+            "active": len(kevs) > 0,
+            "status": f"Flagged ({len(kevs)} KEVs)" if kevs else "Open home · Issue #44",
+            "anim": "anim-kev",
+            "tone": "ms-indigo",
+            "svg": (
+                '<svg viewBox="0 0 64 64" width="54" height="54" aria-hidden="true">'
+                '<circle cx="17" cy="20" r="6" fill="#4F46E5" stroke="#312E81" stroke-width="2.2"/>'
+                '<circle cx="47" cy="20" r="6" fill="#4F46E5" stroke="#312E81" stroke-width="2.2"/>'
+                '<circle cx="32" cy="36" r="19" fill="#E0E7FF" stroke="#312E81" stroke-width="2.4"/>'
+                '<path d="M20 22 C23 28 24 38 22 46" fill="none" stroke="#3730A3" stroke-width="5.5" stroke-linecap="round"/>'
+                '<path d="M44 22 C41 28 40 38 42 46" fill="none" stroke="#3730A3" stroke-width="5.5" stroke-linecap="round"/>'
+                '<circle cx="23" cy="34" r="2.6" fill="#FFFFFF"/><circle cx="41" cy="34" r="2.6" fill="#FFFFFF"/>'
+                '<circle cx="23" cy="34" r="1.2" fill="#1E1B4B"/><circle cx="41" cy="34" r="1.2" fill="#1E1B4B"/>'
+                '<ellipse cx="32" cy="43" rx="4" ry="2.6" fill="#312E81"/>'
                 '</svg>'
             ),
         },
@@ -789,6 +868,10 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
 
     shield_svg = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>'
 
+    host_audit_data = stats.get("host_audit") if isinstance(stats.get("host_audit"), dict) else {}
+    correlated_chains = stats.get("correlated_chains") if isinstance(stats.get("correlated_chains"), list) else []
+    kev_alerts = stats.get("kev_alerts") if isinstance(stats.get("kev_alerts"), list) else []
+
     mascots = _build_mascot_squad(
         blocked=blocked,
         flagged=flagged,
@@ -797,7 +880,33 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
         witness_status=witness_status,
         recent_events=recent_events,
         reason_items=reason_items,
+        host_audit_data=host_audit_data,
+        correlated_chains=correlated_chains,
+        kev_alerts=kev_alerts,
     )
+
+    ha_ports = [p for p in (host_audit_data.get("ports") or []) if isinstance(p, dict)]
+    ha_models = [m for m in (host_audit_data.get("models") or []) if isinstance(m, dict)]
+    ha_open = [p for p in ha_ports if p.get("listening")]
+    ha_unsafe = [m for m in ha_models if not m.get("safe_format", True)]
+    if ha_open or ha_unsafe:
+        host_audit_summary = f"Attention: {len(ha_open)} open local AI/dev port(s), {len(ha_unsafe)} risky model file(s)"
+    elif ha_ports or ha_models:
+        host_audit_summary = f"Clean ({len(ha_ports)} ports + {len(ha_models)} model files checked)"
+    else:
+        host_audit_summary = "Ready (run host_audit.py to scan Ollama/ComfyUI/Jupyter/Docker & model files)"
+
+    correlate_summary = (
+        f"Active: {len(correlated_chains)} correlated incident chain(s)"
+        if correlated_chains
+        else "Not connected — contributor home ready (Issue #42 · IdP/EDR timeline)"
+    )
+    kev_summary = (
+        f"Active: {len(kev_alerts)} CISA KEV match(es) needing patch review"
+        if kev_alerts
+        else "Not connected — contributor home ready (Issue #44 · CISA KEV feed)"
+    )
+    brief_summary = "WCAG 2.2 AA dashboard active · CLI voice narrator home ready (Issue #45)"
     mascot_cards_html = "\n".join(
         f'      <div class="mascot-card {m["tone"]} {"is-active" if m["active"] else "is-idle"}" '
         f'tabindex="0" aria-label="{_e(m["name"])} ({_e(m["module"])}): {_e(m["status"])} — {_e(m["role"])}">'
@@ -989,7 +1098,7 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
   .m-foot {{ font-size: 12px; }}
 
   /* Animated Defender Mascot Squad (pure CSS @keyframes, zero JS) */
-  .mascot-grid {{ display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }}
+  .mascot-grid {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }}
   .mascot-card {{
     background: var(--bg-warm); border: 1.5px solid var(--sand); border-radius: 16px;
     padding: 14px 10px 12px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 5px;
@@ -1002,6 +1111,9 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
   .mascot-card.is-active.ms-gold {{ border-color: #FACC15; }}
   .mascot-card.is-active.ms-sky {{ border-color: #38BDF8; }}
   .mascot-card.is-active.ms-violet {{ border-color: #A78BFA; }}
+  .mascot-card.is-active.ms-teal {{ border-color: #2DD4BF; }}
+  .mascot-card.is-active.ms-rose {{ border-color: #FB7185; }}
+  .mascot-card.is-active.ms-indigo {{ border-color: #818CF8; }}
   .mascot-av {{ width: 60px; height: 60px; display: flex; align-items: center; justify-content: center; }}
   .mascot-name {{ font-size: 13px; font-weight: 800; color: var(--ink); line-height: 1.2; }}
   .mascot-mod {{ font-size: 11px; color: var(--ink-2); background: var(--bg-warm); border: 1px solid var(--sand); border-radius: 6px; padding: 1px 6px; }}
@@ -1018,6 +1130,9 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
   @keyframes m-swarm {{ 0%, 100% {{ transform: translate(0, 0) rotate(0deg); }} 25% {{ transform: translate(-4px, -5px) rotate(-6deg); }} 50% {{ transform: translate(4px, -7px) rotate(6deg); }} 75% {{ transform: translate(-2px, -3px) rotate(-4deg); }} }}
   @keyframes m-detect {{ 0%, 100% {{ transform: rotate(0deg) scale(1); }} 30% {{ transform: rotate(-10deg) scale(1.05); }} 70% {{ transform: rotate(10deg) scale(1.05); }} }}
   @keyframes m-witness {{ 0%, 100% {{ transform: translateY(0) rotate(0deg); }} 35% {{ transform: translateY(-4px) rotate(5deg); }} 70% {{ transform: translateY(0) rotate(-3deg); }} }}
+  @keyframes m-host {{ 0%, 100% {{ transform: scale(1) rotate(0deg); }} 35% {{ transform: scale(1.06) rotate(-5deg); }} 70% {{ transform: scale(1.06) rotate(5deg); }} }}
+  @keyframes m-correlate {{ 0%, 100% {{ transform: translateY(0) scale(1); }} 50% {{ transform: translateY(-5px) scale(1.05); }} }}
+  @keyframes m-kev {{ 0%, 100% {{ transform: translateY(0) rotate(0deg); }} 40% {{ transform: translateY(-4px) rotate(-4deg); }} 80% {{ transform: translateY(-2px) rotate(4deg); }} }}
 
   .is-active .anim-shield {{ animation: m-shield 1.8s ease-in-out infinite; }}
   .is-active .anim-tarpit {{ animation: m-tarpit 2.1s ease-in-out infinite; }}
@@ -1025,6 +1140,9 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
   .is-active .anim-swarm {{ animation: m-swarm 1.3s ease-in-out infinite; }}
   .is-active .anim-detect {{ animation: m-detect 2.4s ease-in-out infinite; }}
   .is-active .anim-witness {{ animation: m-witness 2.5s ease-in-out infinite; }}
+  .is-active .anim-host {{ animation: m-host 2.0s ease-in-out infinite; }}
+  .is-active .anim-correlate {{ animation: m-correlate 1.9s ease-in-out infinite; }}
+  .is-active .anim-kev {{ animation: m-kev 2.2s ease-in-out infinite; }}
 
   @media (prefers-reduced-motion: reduce) {{
     .is-active .mascot-av, .is-active .m-dot {{ animation: none !important; }}
@@ -1143,6 +1261,16 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
     </table>
     <div class="mobile-list">
 {event_mobile}
+    </div>
+  </section>
+
+  <section>
+    <h2>Local AI Host Audit &amp; Telemetry Homes</h2>
+    <div class="posture-kv">
+      <div class="kv-box" tabindex="0"><div class="kv-k">Local AI Ports &amp; Model Safety (host_audit.py)</div><div class="strong">{_e(host_audit_summary)}</div></div>
+      <div class="kv-box" tabindex="0"><div class="kv-k">Cross-Layer IdP / EDR Timeline (correlate.py)</div><div class="strong">{_e(correlate_summary)}</div></div>
+      <div class="kv-box" tabindex="0"><div class="kv-k">CISA KEV Patch Watch (kev_watch.py)</div><div class="strong">{_e(kev_summary)}</div></div>
+      <div class="kv-box" tabindex="0"><div class="kv-k">Accessibility &amp; Voice Briefing (a11y / brief)</div><div class="strong">{_e(brief_summary)}</div></div>
     </div>
   </section>
 

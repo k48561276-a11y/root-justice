@@ -138,6 +138,36 @@ class TestDashboardAccessibilityAndTranslations(unittest.TestCase):
         self.assertIn("AI / Server Template Injection", html_doc)
         self.assertIn("Home Router / Edge Exploit Probe", html_doc)
         self.assertIn("AI Agent Prompt-Injection Attempt", html_doc)
+        self.assertIn("Radar Hound", html_doc)
+        self.assertIn("Chain Lynx", html_doc)
+        self.assertIn("Patch Badger", html_doc)
+        self.assertIn("Open home · Issue #42", html_doc)
+        self.assertIn("Open home · Issue #44", html_doc)
+        self.assertIn("Local AI Host Audit &amp; Telemetry Homes", html_doc)
+        self.assertNotIn("<script", html_doc.lower())
+
+    def test_new_mascot_homes_activate_when_feeds_connected(self) -> None:
+        stats = {
+            "total_events": 1,
+            "flagged_events": 1,
+            "reportable_events": 1,
+            "blocked_ips": 1,
+            "enforce": True,
+            "chain_integrity": {"ok": True, "checked": 1},
+            "host_audit": {
+                "ports": [{"port": 11434, "listening": True, "service_guess": "Ollama Local LLM API"}],
+                "models": [{"path": "evil.pkl", "safe_format": False, "risk": "high"}],
+            },
+            "correlated_chains": [{"chain_id": "c-1", "severity": "critical"}],
+            "kev_alerts": [{"cve": "CVE-2025-29635", "vendor": "D-Link"}],
+        }
+        html_doc = dashboard.render_dashboard(stats)
+        self.assertIn("Flagged (2 exposed)", html_doc)
+        self.assertIn("Linked (1 chains)", html_doc)
+        self.assertIn("Flagged (1 KEVs)", html_doc)
+        self.assertIn("Attention: 1 open local AI/dev port(s), 1 risky model file(s)", html_doc)
+        self.assertIn("Active: 1 correlated incident chain(s)", html_doc)
+        self.assertIn("Active: 1 CISA KEV match(es) needing patch review", html_doc)
         self.assertNotIn("<script", html_doc.lower())
 
 
