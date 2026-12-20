@@ -68,6 +68,7 @@ MAX_BODY_BYTES = 256 * 1024
 HEALTH_PATH = "/healthz"
 READY_PATH = "/readyz"
 DASHBOARD_PATH = "/dashboard"
+API_STATS_PATH = "/api/v1/stats"
 
 # Neutral, factual notice served back on the flagged request's own connection.
 # It states only what happened (activity blocked, request + origin logged) and
@@ -407,9 +408,13 @@ class ShieldEngine:
             client_proto=client_proto,
         )
 
+    def dashboard_stats(self) -> Dict[str, Any]:
+        """Return structured JSON-serializable telemetry for the localhost API and dashboard."""
+        return build_stats(self.store, self.shield, enforce=self.enforce)
+
     def dashboard_html(self) -> str:
         """Render the localhost operator dashboard from live telemetry."""
-        return render_dashboard(build_stats(self.store, self.shield, enforce=self.enforce))
+        return render_dashboard(self.dashboard_stats())
 
 
 def _is_loopback(host: str) -> bool:
@@ -501,6 +506,20 @@ def make_handler(
                     engine._bump_errors()
                     html = "<!doctype html><title>dashboard unavailable</title>"
                 self._write(200, {"Content-Type": "text/html; charset=utf-8"}, html.encode("utf-8"))
+                return True
+            if route == API_STATS_PATH:
+                # Same loopback-only security boundary as /dashboard: remote
+                # callers receive a neutral 404 and are never scored.
+                if not _is_loopback(self.client_address[0]):
+                    self._write_json(404, {"status": "not-found"})
+                    return True
+                try:
+                    stats_payload = engine.dashboard_stats()
+                except Exception:  # API render must never crash the shield
+                    engine._bump_errors()
+                    self._write_json(500, {"status": "stats-unavailable"})
+                    return True
+                self._write_json(200, stats_payload)
                 return True
             return False
 

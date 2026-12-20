@@ -20,7 +20,7 @@ from .dashboard import Alerter, build_stats, render_dashboard
 from .demo import run_demo
 from .evidence import EvidenceStore, build_review_manifest
 from .health import health_payload
-from .host_audit import check_local_ports
+from .host_audit import audit_model_file_safety, check_exposed_ai_ports, check_local_ports
 from .intel import ThreatIntel
 from .origin import TrustedProxies
 from .reporter import (
@@ -135,7 +135,15 @@ def main() -> None:
     rea = sub.add_parser("rea-analyze", help="Run REA static analysis on a captured artifact")
     rea.add_argument("target", help="Path to captured JS/ASAR/artifact")
 
-    sub.add_parser("audit-host", help="Check local host for default Artex listeners (:8787, :8788)")
+    aud = sub.add_parser("audit-host", help="Check local host for Artex listeners, exposed AI/dev ports, and unsafe model files")
+    aud.add_argument("--ai-ports", action="store_true", help="Also check local AI/dev ports (Ollama, ComfyUI, Jupyter, Docker)")
+    aud.add_argument("--model", action="append", default=[], help="Static safety check on a downloaded model file or Modelfile (repeatable)")
+
+    qst = sub.add_parser("quickstart", help="Consumer & solo-builder 1-command local check + sunlit dashboard launcher")
+    qst.add_argument("--evidence", default="evidence.jsonl", help="Optional path to an existing evidence ledger")
+    qst.add_argument("--out", default="root-justice-dashboard.html", help="Where to write the offline dashboard HTML")
+    qst.add_argument("--model", action="append", default=[], help="Optional model file(s) to include in local safety audit")
+    qst.add_argument("--no-open", action="store_true", help="Do not launch the default web browser automatically")
 
     srv = sub.add_parser("serve", help="Run the edge shield server (log-only unless --enforce)")
     srv.add_argument("--host", default="127.0.0.1")
@@ -284,7 +292,39 @@ def _dispatch(args: argparse.Namespace) -> None:
         return
 
     if args.cmd == "audit-host":
-        print(json.dumps(check_local_ports(), indent=2))
+        if not args.ai_ports and not args.model:
+            print(json.dumps(check_local_ports(), indent=2))
+            return
+        result: dict[str, object] = {"artex_ports": check_local_ports()}
+        if args.ai_ports:
+            result["ai_dev_ports"] = check_exposed_ai_ports()
+        if args.model:
+            result["model_files"] = [audit_model_file_safety(m) for m in args.model]
+        print(json.dumps(result, indent=2))
+        return
+
+    if args.cmd == "quickstart":
+        import webbrowser
+
+        ev_path = Path(args.evidence)
+        store = EvidenceStore(str(ev_path))
+        stats = build_stats(store, enforce=False)
+        ai_ports = check_exposed_ai_ports()
+        models = [audit_model_file_safety(m) for m in args.model]
+        stats["host_audit"] = {"ports": ai_ports, "models": models}
+
+        out_path = Path(args.out).resolve()
+        out_path.write_text(render_dashboard(stats), encoding="utf-8")
+
+        open_ai = [p for p in ai_ports if p.get("listening")]
+        risky_models = [m for m in models if not m.get("safe_format", True)]
+        print(f"[root-justice] Quickstart check complete -> {out_path}")
+        print(
+            f"[root-justice] Events: {stats['total_events']} total / {stats['flagged_events']} flagged | "
+            f"Local AI ports open: {len(open_ai)} | Risky model files: {len(risky_models)}"
+        )
+        if not args.no_open:
+            webbrowser.open(out_path.as_uri())
         return
 
     if args.cmd == "firmware-audit":
