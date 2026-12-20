@@ -13,19 +13,22 @@
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License">
   <img src="https://img.shields.io/badge/python-3.10%2B-blue.svg" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/dependencies-stdlib%20only-brightgreen.svg" alt="Standard library only">
-  <img src="https://img.shields.io/badge/tests-460%2B%20passing-brightgreen.svg" alt="460+ tests passing">
+  <img src="https://img.shields.io/badge/tests-580%2B%20passing-brightgreen.svg" alt="580+ tests passing">
   <a href="https://github.com/qanvass/root-justice/pkgs/container/root-justice"><img src="https://img.shields.io/badge/docker-ghcr.io-2496ED.svg" alt="Docker GHCR"></a>
-  <img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome">
+  <a href="https://github.com/qanvass/root-justice/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome"></a>
+  <img src="https://img.shields.io/badge/a11y-WCAG%202.2%20AA-blueviolet.svg" alt="WCAG 2.2 AA">
   <img src="https://img.shields.io/badge/scope-strictly%20defensive-informational.svg" alt="Strictly defensive">
 </p>
 
 <p align="center">
+  <a href="#operator-dashboard--defense-squad">Dashboard</a> ·
   <a href="#try-it-in-10-seconds">Try in 10s</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#how-root-justice-compares">Compare</a> ·
   <a href="#install-deploy-as-a-service">Install</a> ·
   <a href="#use-cli">CLI</a> ·
-  <a href="#defense-coverage-ai-hacking-tool-classes">Defense coverage</a>
+  <a href="#defense-coverage-ai-hacking-tool-classes">Defense coverage</a> ·
+  <a href="https://github.com/qanvass/root-justice/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22">Contribute</a>
 </p>
 
 > **Root Justice** is an open-source, **strictly defensive** blue-team edge shield and
@@ -53,6 +56,27 @@
 > **Counsel review.** The warning banner served in `--enforce` mode is legal
 > wording shown to third parties. Have your own counsel review it for your
 > operating jurisdiction before you enable enforcement.
+
+## Operator Dashboard & Defense Squad
+
+Built for **both businesses and everyday consumers** — zero JavaScript, 100% offline HTML, WCAG 2.2 AA accessible, with a **Plain-English Threat Translator**, **Local AI Host Audit** (Ollama, ComfyUI, Jupyter, Docker & unsafe `.pkl`/`Modelfile` checks), and **9 pure-CSS animated Defense Squad mascots**.
+
+<table>
+  <tr>
+    <td width="72%" valign="top">
+      <p align="center"><b>Desktop Operator View</b></p>
+      <img src="assets/dashboard-desktop.png" alt="Root Justice sunlit Desktop Operator Dashboard with Plain-English Threat Translator and 9 Defense Squad mascots" width="100%">
+    </td>
+    <td width="28%" valign="top">
+      <p align="center"><b>Mobile View</b></p>
+      <img src="assets/dashboard-mobile.png" alt="Root Justice responsive Mobile Operator Dashboard" width="100%">
+    </td>
+  </tr>
+</table>
+
+- **Everyday consumers (1 command):** `root-justice quickstart` — checks local AI ports and opens the sunlit dashboard in your browser.
+- **Developers:** `GET /api/v1/stats` (loopback-only JSON API), `root-justice audit-host --ai-ports --model <path>`, and non-root `docker compose up`.
+- **Businesses & contributors:** Open plug-in homes ready for [IdP/EDR Timeline (#42)](https://github.com/qanvass/root-justice/issues/42), [CISA KEV Patch Watch (#44)](https://github.com/qanvass/root-justice/issues/44), [Voice/Screen-Reader CLI (#45)](https://github.com/qanvass/root-justice/issues/45), and [OCSF/SIEM Export (#47)](https://github.com/qanvass/root-justice/issues/47) — browse all [`help wanted` & `good first issue`](https://github.com/qanvass/root-justice/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) tasks.
 
 ## How it works
 
