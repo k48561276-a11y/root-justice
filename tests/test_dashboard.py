@@ -147,6 +147,45 @@ class RenderDashboardTests(unittest.TestCase):
 
 
 class BuildStatsTests(unittest.TestCase):
+    def test_mascot_states_follow_stored_records(self):
+        modules = {"shield", "tarpit", "decoy", "swarm", "appdetect", "appwitness"}
+
+        def check(store, active):
+            html = render_dashboard(build_stats(store, enforce=False))
+            cards = html.split('class="mascot-card ')[1:]
+            self.assertEqual(len(cards), len(modules))
+            seen = set()
+            for card in cards:
+                classes = card.split('"', 1)[0].split()
+                module = card.split('class="mascot-mod mono">', 1)[1].split("</", 1)[0]
+                name = module.removesuffix(".py")
+                seen.add(name)
+                expected = "is-active" if name in active else "is-idle"
+                self.assertEqual(set(classes) & {"is-active", "is-idle"}, {expected}, module)
+            self.assertEqual(seen, modules)
+
+        # Isolate signals: an active neighbour must not mask a mislabelled card.
+        cases = [
+            ("log_only", "none", [], set()),
+            ("block", "high", [], {"shield", "appdetect"}),
+            ("tarpit", "medium", [], {"tarpit", "appdetect"}),
+            ("decoy", "high", [], {"decoy", "appdetect"}),
+            ("log_only", "medium", ["burst"], {"swarm", "appdetect"}),
+            ("log_only", "high", ["app_probe"], {"appdetect"}),
+        ]
+        for action, severity, reasons, expected in cases:
+            with self.subTest(action=action, reasons=reasons), tempfile.TemporaryDirectory() as d:
+                store = EvidenceStore(str(Path(d) / "events.jsonl"))
+                check(store, set())
+                store.append(EvidenceRecord(
+                    timestamp_utc="2026-01-01T00:00:00.000Z", stream_id="dashboard",
+                    attributed_ip="192.0.2.1", attributed_confidence="socket",
+                    is_reportable=False, ip_chain=[], method="GET", path="/",
+                    user_agent="test", header_hash="h", body_sha256="b",
+                    severity=severity, reasons=reasons, action_taken=action,
+                ))
+                check(store, expected | {"appwitness"})
+
     def _store_with_records(self, path):
         store = EvidenceStore(str(path))
         for sev, ip, reportable in [

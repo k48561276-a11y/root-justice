@@ -195,7 +195,12 @@ def build_stats(
                 "path": str(r.get("path") or ""),
                 "attributed_ip": str(r.get("attributed_ip") or ""),
                 "attributed_confidence": str(r.get("attributed_confidence") or ""),
-                "action": str(r.get("action") or r.get("recommended_action") or ("enforce" if enforce and r.get("severity", "none") != "none" else "log")),
+                "action": str(
+                    r.get("action_taken")
+                    or r.get("action")
+                    or r.get("recommended_action")
+                    or ("enforce" if enforce and r.get("severity", "none") != "none" else "log")
+                ),
                 "reasons": [str(x) for x in list(raw_reasons)[:3]],
                 "is_reportable": bool(r.get("is_reportable")),
             }
