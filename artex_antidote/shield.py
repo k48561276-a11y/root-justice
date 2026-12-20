@@ -10,9 +10,13 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .origin import ResolvedOrigin, TrustedProxies, resolve_origin
 from .signatures import (
-    EXPLOIT_PATTERNS,
+    EXPLOIT_PATTERNS,  # noqa: F401  re-exported for tests/test_signatures.py
     GENERIC_AUTOMATION_UA_PATTERNS,
+    LUCI_ADMIN_PATTERN,
     OFFENSIVE_TOOL_UA_PATTERNS,
+    canonicalize_probe_text,
+    exploit_families,
+    selected_header_probe,
 )
 
 # Signature regexes (UA tiers and exploit payloads) live in
@@ -36,15 +40,19 @@ FLAG_THRESHOLD = 60
 # memory by rotating source addresses (finding #9 / design §4.2).
 MAX_TRACKED_IPS = 50_000
 
+# Default honeypot paths. /wp-admin and /wp-login.php are legitimate on a real
+# WordPress site, so they are opt-in via ``wordpress_canaries``.
 CANARY_PATHS: Tuple[str, ...] = (
     "/.env",
     "/.git/config",
-    "/wp-admin",
-    "/wp-login.php",
     "/actuator/env",
     "/server-status",
     "/api/v1/debug",
     "/phpinfo.php",
+)
+WORDPRESS_CANARY_PATHS: Tuple[str, ...] = (
+    "/wp-admin",
+    "/wp-login.php",
 )
 
 @dataclass
@@ -143,10 +151,15 @@ class ArtexShield:
         burst_threshold: int = 15,
         burst_window_sec: float = 10.0,
         trusted_proxies: Optional[TrustedProxies] = None,
+        *,
+        wordpress_canaries: bool = False,
+        luci_admin_canary: bool = False,
     ) -> None:
         self.patches = patches or VirtualPatchRegistry()
         self.burst_threshold = burst_threshold
         self.burst_window_sec = burst_window_sec
+        self.wordpress_canaries = bool(wordpress_canaries)
+        self.luci_admin_canary = bool(luci_admin_canary)
         # Proxies whose X-Forwarded-For we are willing to believe. Empty by
         # default: with no trusted proxy, only the socket peer is attributable.
         self.trusted_proxies = trusted_proxies or TrustedProxies()
@@ -236,21 +249,43 @@ class ArtexShield:
                     break
 
         # Signal 2: Canary / honeypot path (strong — nobody legitimate fetches these).
-        lower_path = event.path.lower()
-        for canary in CANARY_PATHS:
+        decoded_path = canonicalize_probe_text(event.path)
+        lower_path = decoded_path.lower()
+        canaries = list(CANARY_PATHS)
+        if self.wordpress_canaries:
+            canaries.extend(WORDPRESS_CANARY_PATHS)
+        for canary in canaries:
             if lower_path.startswith(canary):
                 reasons.append(f"canary_probe:{canary}")
                 score += SCORE_CANARY_PATH
                 has_canary = True
 
-        # Signal 3: Exploit payload patterns (strong).
-        probe_text = f"{event.path} {body_preview}"
-        for pat in EXPLOIT_PATTERNS:
-            if pat.search(probe_text):
-                reasons.append("exploit_probe_pattern")
-                score += SCORE_EXPLOIT_PATTERN
-                has_exploit = True
-                break
+        # Signal 3: Exploit payload patterns (strong). Path, body, and selected
+        # headers are URL-decoded first so encoded browser traffic matches the
+        # same families as the decoded form the application will see.
+        probe_text = " ".join(
+            part
+            for part in (
+                event.path,
+                body_preview,
+                selected_header_probe(event.headers),
+            )
+            if part
+        )
+        families = exploit_families(probe_text)
+        if self.luci_admin_canary and LUCI_ADMIN_PATTERN.search(
+            canonicalize_probe_text(probe_text)
+        ):
+            if "soho_edge_exploit" not in families:
+                families.append("soho_edge_exploit")
+        if families:
+            # Family labels first so the dashboard timeline (which keeps a short
+            # prefix of reasons) still shows sqli/ssti/... rather than only the
+            # generic exploit_probe_pattern token kept for backward compatibility.
+            reasons.extend(families)
+            reasons.append("exploit_probe_pattern")
+            score += SCORE_EXPLOIT_PATTERN
+            has_exploit = True
 
         # Signal 4: Virtual patch hit (this exact path was already weaponized).
         if patch_reason := self.patches.match_virtual_patch(event.path):

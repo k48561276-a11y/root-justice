@@ -25,6 +25,10 @@ EXPECTED_IDS = {
     "firmware_secrets",
     "keystroke_injection",
     "wifi_cracking",
+    "prompt_injection",
+    "soho_edge_exploits",
+    "exposed_ai_ports",
+    "kev_owned_inventory",
 }
 
 EXPECTED_STATUS = {
@@ -35,13 +39,17 @@ EXPECTED_STATUS = {
     "lookalike_domains": "partial",
     "keystroke_injection": "advisory",
     "wifi_cracking": "advisory",
+    "prompt_injection": "partial",
+    "soho_edge_exploits": "partial",
+    "exposed_ai_ports": "partial",
+    "kev_owned_inventory": "advisory",
 }
 
 
 class CoverageShapeTests(unittest.TestCase):
-    def test_exactly_seven_entries(self) -> None:
-        self.assertEqual(len(COVERAGE), 7)
-        self.assertEqual(len(coverage_matrix()), 7)
+    def test_exactly_eleven_entries(self) -> None:
+        self.assertEqual(len(COVERAGE), 11)
+        self.assertEqual(len(coverage_matrix()), 11)
 
     def test_all_expected_attack_classes_present(self) -> None:
         ids = {row["id"] for row in COVERAGE}
@@ -84,13 +92,13 @@ class StatusAssignmentTests(unittest.TestCase):
 
 
 class SummaryTests(unittest.TestCase):
-    def test_counts_sum_to_seven(self) -> None:
-        self.assertEqual(sum(summary().values()), 7)
+    def test_counts_sum_to_eleven(self) -> None:
+        self.assertEqual(sum(summary().values()), 11)
 
     def test_summary_values(self) -> None:
         self.assertEqual(
             summary(),
-            {"neutralized": 1, "partial": 4, "advisory": 2, "out_of_scope": 0},
+            {"neutralized": 1, "partial": 7, "advisory": 3, "out_of_scope": 0},
         )
 
     def test_summary_keys_cover_vocabulary(self) -> None:
@@ -103,7 +111,7 @@ class IsolationTests(unittest.TestCase):
         rows[0]["status"] = "mutated"
         rows.append({"id": "x"})
         # Source of truth is untouched.
-        self.assertEqual(len(COVERAGE), 7)
+        self.assertEqual(len(COVERAGE), 11)
         self.assertNotEqual(COVERAGE[0]["status"], "mutated")
 
     def test_summary_is_stable_across_calls(self) -> None:
@@ -115,8 +123,8 @@ class RenderMarkdownTests(unittest.TestCase):
         md = render_markdown()
         self.assertIsInstance(md, str)
         lines = md.splitlines()
-        # header + separator + 7 data rows
-        self.assertEqual(len(lines), 9)
+        # header + separator + 11 data rows
+        self.assertEqual(len(lines), 13)
         self.assertTrue(lines[0].startswith("| ID |"))
         self.assertTrue(set(lines[1]) <= set("| -"))
 

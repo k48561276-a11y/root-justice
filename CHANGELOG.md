@@ -8,7 +8,40 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **Application audit trail (`root-justice app-audit`)**: a tamper-evident,
+- **Request canonicalization**: the shield URL-decodes path, body, Cookie,
+  Referer, and rewrite headers (bounded) before matching exploit families, so
+  percent-encoded prompt-injection / SSTI / SSRF probes are scored the same as
+  the decoded form the application will see.
+- **Family labels on the ledger**: detections keep `exploit_probe_pattern` for
+  compatibility and also record `sqli`, `ssti`, `ssrf`, `prompt_injection`, and
+  the other family labels so the dashboard translator can name the actual attack.
+- **Owned-asset CISA KEV watch** (`root-justice kev-watch`): match a declared
+  inventory against a local KEV CSV, or download the public CISA feed only with
+  `--fetch`. No router, firewall, or AI-server probing.
+- **Opt-in WordPress and LuCI canaries**: `--wordpress-canaries` and
+  `--luci-admin-canary`. Defaults leave real `/wp-admin` and `/cgi-bin/luci`
+  traffic alone.
+
+### Changed
+
+- Host audit reads the local listen table (IPv4/IPv6) and reports whether AI/dev
+  ports are loopback-only or LAN/WAN reachable. New ports cover Langflow/Gradio,
+  LiteLLM, n8n, Open WebUI/Flowise, vLLM, and LM Studio.
+- Oversized request bodies return **413** instead of being truncated and forwarded.
+- Fail-open, when an upstream is configured, reverse-proxies the original request
+  instead of inventing a local `200`.
+- `PATCH` and `OPTIONS` are handled on the shield request path.
+- Package version is **0.4.0**.
+
+## [0.3.0] - 2026-12-19
+
+### Added
+
+- SSTI, SSRF, SOHO-edge, and prompt-injection signature families, plus local
+  AI/dev port and model-file safety checks (`audit-host --ai-ports --model`).
+- Consumer `quickstart`, loopback `GET /api/v1/stats`, WCAG 2.2 AA dashboard
+  updates, and Defense Squad mascots including Radar Hound and Patch Badger.
+- Application audit trail (`root-justice app-audit`): a tamper-evident,
   hash-chained ledger for an app's own security events: sign-ins, failed
   sign-ins, role changes, owner/admin actions, webhooks and device-token use.
   - Secrets are redacted before anything is written.
@@ -102,5 +135,6 @@ The following audit items are acknowledged and **deferred** to a later release:
 - structured logging
 - CLI dispatch-dict refactor
 
+[0.3.0]: https://github.com/qanvass/root-justice/releases/tag/v0.3.0
 [0.2.0]: https://github.com/qanvass/root-justice/releases/tag/v0.2.0
 [0.1.0]: https://github.com/qanvass/root-justice/releases/tag/v0.1.0

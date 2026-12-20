@@ -148,7 +148,17 @@ class RenderDashboardTests(unittest.TestCase):
 
 class BuildStatsTests(unittest.TestCase):
     def test_mascot_states_follow_stored_records(self):
-        modules = {"shield", "tarpit", "decoy", "swarm", "appdetect", "appwitness"}
+        modules = {
+            "shield",
+            "tarpit",
+            "decoy",
+            "swarm",
+            "appdetect",
+            "appwitness",
+            "host_audit",
+            "correlate",
+            "kev_watch",
+        }
 
         def check(store, active):
             html = render_dashboard(build_stats(store, enforce=False))

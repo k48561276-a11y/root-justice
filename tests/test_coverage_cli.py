@@ -3,7 +3,7 @@
 Deterministic and offline: the coverage matrix does no I/O, and these tests
 drive the CLI entrypoint in-process (patching argv and capturing stdout), so no
 network, admin, or filesystem-external access is required. The core assertion is
-that the control matrix exposes exactly the seven AI-hacking-tool classes.
+that the control matrix exposes exactly the eleven AI-hacking-tool classes.
 """
 
 from __future__ import annotations
@@ -26,18 +26,18 @@ def _run_cli(argv):
 
 
 class CoverageMatrixTests(unittest.TestCase):
-    def test_coverage_matrix_has_seven_entries(self) -> None:
-        self.assertEqual(len(coverage.coverage_matrix()), 7)
+    def test_coverage_matrix_has_eleven_entries(self) -> None:
+        self.assertEqual(len(coverage.coverage_matrix()), 11)
 
 
 class CoverageCliJsonTests(unittest.TestCase):
-    def test_coverage_command_emits_seven_entries(self) -> None:
+    def test_coverage_command_emits_eleven_entries(self) -> None:
         out = _run_cli(["coverage"])
         payload = json.loads(out)
         self.assertIn("matrix", payload)
-        self.assertEqual(len(payload["matrix"]), 7)
-        # Summary counts must also account for exactly seven rows.
-        self.assertEqual(sum(payload["summary"].values()), 7)
+        self.assertEqual(len(payload["matrix"]), 11)
+        # Summary counts must also account for exactly eleven rows.
+        self.assertEqual(sum(payload["summary"].values()), 11)
 
     def test_coverage_command_rows_have_required_keys(self) -> None:
         payload = json.loads(_run_cli(["coverage"]))
@@ -49,15 +49,15 @@ class CoverageCliJsonTests(unittest.TestCase):
         payload = json.loads(_run_cli(["coverage"]))
         ids = [row["id"] for row in payload["matrix"]]
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual(len(ids), 7)
+        self.assertEqual(len(ids), 11)
 
 
 class CoverageCliMarkdownTests(unittest.TestCase):
-    def test_markdown_renders_header_and_seven_rows(self) -> None:
+    def test_markdown_renders_header_and_eleven_rows(self) -> None:
         out = _run_cli(["coverage", "--markdown"])
         lines = [ln for ln in out.splitlines() if ln.strip()]
-        # header + separator + 7 data rows
-        self.assertEqual(len(lines), 9)
+        # header + separator + 11 data rows
+        self.assertEqual(len(lines), 13)
         self.assertTrue(lines[0].startswith("| ID |"))
 
 

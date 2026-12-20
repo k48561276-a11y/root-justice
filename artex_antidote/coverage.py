@@ -2,8 +2,8 @@
 
 This module is **pure data plus a few deterministic readers**. It encodes, as
 an auditable table, how the Root Justice (Artex Antidote) defensive package
-answers each of the seven offensive *attack-tool classes* taken from the
-reference set. It takes no arguments that cause I/O, performs no network, DNS,
+answers each offensive *attack-tool class* taken from the reference set,
+including the 2026 AI-edge, SOHO, and owned-asset KEV rows. It takes no arguments that cause I/O, performs no network, DNS,
 filesystem, or time access, and imports nothing beyond the standard library, so
 it is safe to call from a health endpoint, a CLI command, or a test.
 
@@ -155,6 +155,50 @@ COVERAGE: List[Dict[str, str]] = [
             "Root Justice advises on Wi-Fi hardening (WPA3, long passphrases, "
             "management-frame protection) for the operator's own networks but "
             "does not operate the radio or block captures."
+        ),
+    },
+    {
+        "id": "prompt_injection",
+        "attack": "Prompt-injection and encoded AI-agent hijack probes",
+        "root_justice_control": "shield signatures + request canonicalization",
+        "status": STATUS_PARTIAL,
+        "note": (
+            "The edge shield URL-decodes path, body, and selected headers and "
+            "flags known prompt-injection families, but it cannot see every "
+            "downstream model prompt or jailbreak phrasing."
+        ),
+    },
+    {
+        "id": "soho_edge_exploits",
+        "attack": "SOHO router / gateway exploit-path probing",
+        "root_justice_control": "shield SOHO signatures + opt-in LuCI canary",
+        "status": STATUS_PARTIAL,
+        "note": (
+            "Known /goform and /HNAP1 exploit paths are scored on the operator's "
+            "own edge. Real OpenWrt LuCI stays allowed unless the operator opts "
+            "into the LuCI canary."
+        ),
+    },
+    {
+        "id": "exposed_ai_ports",
+        "attack": "LAN/WAN exposure of local AI, MCP, and model-dev ports",
+        "root_justice_control": "host_audit listen-table exposure check",
+        "status": STATUS_PARTIAL,
+        "note": (
+            "A read-only local listen-table check reports whether Ollama, "
+            "Langflow, LiteLLM, n8n and similar ports are loopback-only or "
+            "LAN-reachable. It does not rebind services or scan other hosts."
+        ),
+    },
+    {
+        "id": "kev_owned_inventory",
+        "attack": "Unpatched CISA Known Exploited Vulnerabilities on owned assets",
+        "root_justice_control": "kev_watch owned-inventory matcher",
+        "status": STATUS_ADVISORY,
+        "note": (
+            "Operators declare the products they own and match them against a "
+            "local CISA KEV CSV (or an opt-in CISA download). The watch never "
+            "probes a router or AI server and does not apply patches itself."
         ),
     },
 ]

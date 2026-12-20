@@ -68,6 +68,7 @@ MAX_BODY_BYTES = 256 * 1024
 HEALTH_PATH = "/healthz"
 READY_PATH = "/readyz"
 DASHBOARD_PATH = "/dashboard"
+API_STATS_PATH = "/api/v1/stats"
 
 # Neutral, factual notice served back on the flagged request's own connection.
 # It states only what happened (activity blocked, request + origin logged) and
@@ -165,10 +166,17 @@ class ShieldEngine:
         tarpit_delay: float = 0.05,
         tarpit_max_duration: float = 2.0,
         statute_notice: bool = False,
+        wordpress_canaries: bool = False,
+        luci_admin_canary: bool = False,
     ) -> None:
         # Durable, disk-backed registry when a db path is given; else in-memory.
         self.patches = DurableRegistry(db_path) if db_path else VirtualPatchRegistry()
-        self.shield = ArtexShield(patches=self.patches, trusted_proxies=trusted_proxies)
+        self.shield = ArtexShield(
+            patches=self.patches,
+            trusted_proxies=trusted_proxies,
+            wordpress_canaries=wordpress_canaries,
+            luci_admin_canary=luci_admin_canary,
+        )
         self.swarm = DefenderSwarmCoordinator(patches=self.patches)
         self.store = EvidenceStore(evidence_path)
         self.enforce = enforce
@@ -268,7 +276,10 @@ class ShieldEngine:
             if verdict:
                 self.patches.block_ip(attributed_ip, f"threat_intel:{verdict}")
 
-        body_preview = body[:2048].decode("utf-8", errors="replace")
+        # Inspect the same body bytes that will be forwarded (already capped by
+        # the handler at MAX_BODY_BYTES). A 2 KiB preview missed payloads placed
+        # later in the body.
+        body_preview = body.decode("utf-8", errors="replace")
         try:
             detection = self.shield.inspect(event, body_preview=body_preview)
         except Exception as exc:  # fail OPEN: never deny legitimate traffic on a bug
@@ -407,9 +418,13 @@ class ShieldEngine:
             client_proto=client_proto,
         )
 
+    def dashboard_stats(self) -> Dict[str, Any]:
+        """Return structured JSON-serializable telemetry for the localhost API and dashboard."""
+        return build_stats(self.store, self.shield, enforce=self.enforce)
+
     def dashboard_html(self) -> str:
         """Render the localhost operator dashboard from live telemetry."""
-        return render_dashboard(build_stats(self.store, self.shield, enforce=self.enforce))
+        return render_dashboard(self.dashboard_stats())
 
 
 def _is_loopback(host: str) -> bool:
@@ -502,6 +517,20 @@ def make_handler(
                     html = "<!doctype html><title>dashboard unavailable</title>"
                 self._write(200, {"Content-Type": "text/html; charset=utf-8"}, html.encode("utf-8"))
                 return True
+            if route == API_STATS_PATH:
+                # Same loopback-only security boundary as /dashboard: remote
+                # callers receive a neutral 404 and are never scored.
+                if not _is_loopback(self.client_address[0]):
+                    self._write_json(404, {"status": "not-found"})
+                    return True
+                try:
+                    stats_payload = engine.dashboard_stats()
+                except Exception:  # API render must never crash the shield
+                    engine._bump_errors()
+                    self._write_json(500, {"status": "stats-unavailable"})
+                    return True
+                self._write_json(200, stats_payload)
+                return True
             return False
 
         def _dispatch(self) -> None:
@@ -525,14 +554,42 @@ def make_handler(
             except Exception:  # pragma: no cover - a probe must not kill the worker
                 engine._bump_errors()
 
+            body = b""
+            hdrs: Dict[str, str] = {}
+            peer_ip = self.client_address[0]
             try:
                 length = int(self.headers.get("Content-Length", 0) or 0)
-                body = self.rfile.read(min(length, MAX_BODY_BYTES)) if length else b""
+                if length > MAX_BODY_BYTES:
+                    # Refuse oversized bodies instead of silently truncating and
+                    # forwarding a different payload than the client sent.
+                    self._write_json(
+                        413,
+                        {
+                            "status": "payload-too-large",
+                            "max_body_bytes": MAX_BODY_BYTES,
+                        },
+                    )
+                    return
+                body = self.rfile.read(length) if length else b""
                 hdrs = {k: v for k, v in self.headers.items()}
-                peer_ip = self.client_address[0]
                 detection = engine.handle(peer_ip, self.command, self.path, hdrs, body)
-            except Exception:  # fail OPEN on any handler error
+            except Exception:  # fail OPEN: never invent success for the real app
                 engine._bump_errors()
+                result = engine.forward_clean(
+                    method=self.command,
+                    path=self.path,
+                    headers=hdrs or {k: v for k, v in self.headers.items()},
+                    body=body,
+                    client_ip=peer_ip,
+                    client_proto=self._client_proto(),
+                )
+                if result is not None:
+                    status, up_headers, up_body = result
+                    safe_headers = {
+                        k: v for k, v in up_headers.items() if k.lower() != "content-length"
+                    }
+                    self._write(status, safe_headers, up_body)
+                    return
                 self._write_json(200, {"status": "ok"})
                 return
 
@@ -589,6 +646,8 @@ def make_handler(
         do_PUT = _dispatch
         do_DELETE = _dispatch
         do_HEAD = _dispatch
+        do_PATCH = _dispatch
+        do_OPTIONS = _dispatch
 
         def log_message(self, *args: Any) -> None:  # silence default stderr logging
             return
@@ -633,6 +692,8 @@ def serve(
     tls_cert: Optional[str] = None,
     tls_key: Optional[str] = None,
     statute_notice: bool = False,
+    wordpress_canaries: bool = False,
+    luci_admin_canary: bool = False,
 ) -> None:
     engine = ShieldEngine(
         evidence_path=evidence_path,
@@ -644,6 +705,8 @@ def serve(
         upstream=upstream,
         alerter=alerter,
         statute_notice=statute_notice,
+        wordpress_canaries=wordpress_canaries,
+        luci_admin_canary=luci_admin_canary,
     )
     httpd = ThreadingHTTPServer((host, port), make_handler(engine))
 

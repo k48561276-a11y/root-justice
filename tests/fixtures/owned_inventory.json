@@ -1,0 +1,7 @@
+{
+  "assets": [
+    {"vendor": "D-Link", "product": "DIR-823X", "version": "1.0.2"},
+    {"vendor": "Langflow", "product": "Langflow", "version": "1.2.0"},
+    {"vendor": "ExampleCorp", "product": "UnrelatedApp", "version": "9.9.9"}
+  ]
+}

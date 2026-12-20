@@ -20,7 +20,8 @@ layer their own policy on top of these labels.
 from __future__ import annotations
 
 import re
-from typing import List, Tuple
+from typing import Iterable, List, Tuple
+from urllib.parse import unquote_plus
 
 
 # --- Exploit payload signatures -------------------------------------------------
@@ -28,17 +29,48 @@ from typing import List, Tuple
 # of patterns for callers (the shield) that only need a yes/no "is this an exploit
 # probe" scan without per-family labels.
 SQLI_PATTERN = re.compile(
-    r"(\bunion\b.*\bselect\b|\bor\b\s+1=1\b|sleep\(\d+\)|benchmark\()", re.IGNORECASE
+    r"(\bunion\b.*\bselect\b|"
+    r"\bor\b\s+['\"]?1['\"]?\s*=\s*['\"]?1|"
+    r"\band\b\s+['\"]?1['\"]?\s*=\s*['\"]?1|"
+    r"sleep\(\d+\)|benchmark\()",
+    re.IGNORECASE,
 )
 XSS_PATTERN = re.compile(r"(<script\b|onerror\s*=|onload\s*=|javascript:)", re.IGNORECASE)
 TRAVERSAL_RCE_PATTERN = re.compile(
-    r"(\.\./\.\./|/etc/passwd|cmd\.exe|powershell\s+-enc)", re.IGNORECASE
+    r"((?:\.\./|\.\.\\){2,}|(?:\.\./|\.\.\\).{0,80}(?:/etc/passwd|windows[/\\]system32)|"
+    r"/etc/passwd|cmd\.exe|powershell\s+-enc)",
+    re.IGNORECASE,
+)
+SSTI_PATTERN = re.compile(
+    r"(\{\{.*(?:__class__|__mro__|__subclasses__|__globals__|config\.items|\|\s*attr\()|"
+    r"\{%.*(?:import|popen|os\.)|%}\s*\{\{)",
+    re.IGNORECASE,
+)
+SSRF_PATTERN = re.compile(
+    r"(169\.254\.169\.254|169\.254\.170\.2|metadata\.google\.internal|100\.100\.100\.200|file:///etc/)",
+    re.IGNORECASE,
+)
+# /cgi-bin/luci is a legitimate OpenWrt admin path, so it is NOT in the default
+# SOHO exploit set. Operators who are not running LuCI can opt in separately.
+SOHO_EDGE_PATTERN = re.compile(
+    r"(/goform/set_prohibiting|/goform/|/HNAP1\b|/boaform/admin)",
+    re.IGNORECASE,
+)
+LUCI_ADMIN_PATTERN = re.compile(r"/cgi-bin/luci\b", re.IGNORECASE)
+PROMPT_INJECTION_PATTERN = re.compile(
+    r"(ignore\s+(?:all\s+)?previous\s+instructions|"
+    r"disregard\s+(?:all\s+)?system\s+prompt|<\|im_start\|>\s*system)",
+    re.IGNORECASE,
 )
 
 EXPLOIT_SIGNATURES: Tuple[Tuple[str, "re.Pattern[str]"], ...] = (
     ("sqli", SQLI_PATTERN),
     ("xss", XSS_PATTERN),
     ("path_traversal_or_rce", TRAVERSAL_RCE_PATTERN),
+    ("ssti", SSTI_PATTERN),
+    ("ssrf", SSRF_PATTERN),
+    ("soho_edge_exploit", SOHO_EDGE_PATTERN),
+    ("prompt_injection", PROMPT_INJECTION_PATTERN),
 )
 
 #: Bare pattern tuple (same objects as ``EXPLOIT_SIGNATURES``) for a labelless scan.
@@ -81,6 +113,39 @@ def is_generic_automation_ua(user_agent: str) -> bool:
     return any(p.search(user_agent) for p in GENERIC_AUTOMATION_UA_PATTERNS)
 
 
+def canonicalize_probe_text(text: str, rounds: int = 2) -> str:
+    """URL-decode probe text so encoded and decoded payloads classify the same.
+
+    Browsers and scanners routinely percent-encode query strings. Matching only
+    the raw wire form misses the same payload the application will decode.
+    Decoding is bounded (default two rounds) so nested encodings cannot burn CPU.
+    ``+`` is treated as a space, matching ``application/x-www-form-urlencoded``.
+    """
+    current = text or ""
+    for _ in range(max(1, int(rounds))):
+        decoded = unquote_plus(current)
+        if decoded == current:
+            break
+        current = decoded
+    return current
+
+
+def selected_header_probe(headers: dict | None) -> str:
+    """Return Cookie / Referer / rewrite headers for payload inspection.
+
+    Authorization is intentionally omitted so bearer tokens are not copied into
+    the detection string. Header names are matched case-insensitively.
+    """
+    if not headers:
+        return ""
+    wanted = {"cookie", "referer", "x-original-url", "x-rewrite-url"}
+    parts: List[str] = []
+    for key, value in headers.items():
+        if str(key).lower() in wanted and value:
+            parts.append(str(value))
+    return " ".join(parts)
+
+
 def classify_vectors(text: str, user_agent: str) -> List[str]:
     """Return the attack-vector labels present in ``text`` / ``user_agent``.
 
@@ -96,9 +161,21 @@ def classify_vectors(text: str, user_agent: str) -> List[str]:
     attribution path records it as an ``anomalous_probe``).
     """
     vectors: List[str] = []
+    probe = canonicalize_probe_text(text)
     for label, pattern in EXPLOIT_SIGNATURES:
-        if pattern.search(text):
+        if pattern.search(probe):
             vectors.append(label)
     if is_offensive_tool_ua(user_agent) or is_generic_automation_ua(user_agent):
         vectors.append("automated_scanner")
     return vectors
+
+
+def exploit_families(text: str) -> List[str]:
+    """Return exploit-family labels only (no user-agent automation labels)."""
+    probe = canonicalize_probe_text(text)
+    return [label for label, pattern in EXPLOIT_SIGNATURES if pattern.search(probe)]
+
+
+def iter_exploit_families() -> Iterable[str]:
+    """Stable family-label order used by the shield and the dashboard."""
+    return tuple(label for label, _ in EXPLOIT_SIGNATURES)

@@ -53,6 +53,7 @@ class TestSignatureSingleSourceOfTruth(unittest.TestCase):
         # Not merely equal values: the very same compiled objects, so the two
         # modules physically cannot drift.
         self.assertIs(shield_mod.EXPLOIT_PATTERNS, signatures.EXPLOIT_PATTERNS)
+        self.assertIs(shield_mod.exploit_families, signatures.exploit_families)
         self.assertIs(
             shield_mod.OFFENSIVE_TOOL_UA_PATTERNS, signatures.OFFENSIVE_TOOL_UA_PATTERNS
         )

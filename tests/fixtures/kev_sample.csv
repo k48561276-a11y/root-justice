@@ -1,0 +1,4 @@
+cveID,vendorProject,product,vulnerabilityName,dateAdded,shortDescription,requiredAction,dueDate,knownRansomwareCampaignUse,notes
+CVE-2025-29635,D-Link,DIR-823X,D-Link DIR-823X Command Injection Vulnerability,2026-04-24,Sample fixture row for owned-asset matching.,Apply updates per vendor instructions.,2026-05-08,Unknown,fixture
+CVE-2026-33017,Langflow,Langflow,Langflow Code Injection Vulnerability,2026-03-25,Sample fixture row for AI app matching.,Apply updates per vendor instructions.,2026-04-08,Unknown,fixture
+CVE-2026-67279,MikroTik,RouterOS,Mikrotik RouterOS Improper Enforcement of Behavioral Workflow Vulnerability,2026-09-25,Sample fixture row for home router matching.,Apply updates per vendor instructions.,2026-09-28,Unknown,fixture

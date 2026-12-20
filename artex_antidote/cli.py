@@ -20,7 +20,13 @@ from .dashboard import Alerter, build_stats, render_dashboard
 from .demo import run_demo
 from .evidence import EvidenceStore, build_review_manifest
 from .health import health_payload
-from .host_audit import check_local_ports
+from .host_audit import (
+    audit_model_file_safety,
+    check_exposed_ai_ports,
+    check_local_ports,
+    summarize_ai_port_exposure,
+)
+from . import kev_watch
 from .intel import ThreatIntel
 from .origin import TrustedProxies
 from .reporter import (
@@ -94,6 +100,8 @@ def _run_serve(args: argparse.Namespace) -> None:
         decoy_enabled=not args.no_decoy,
         tarpit_enabled=not args.no_tarpit,
         statute_notice=args.statute_notice,
+        wordpress_canaries=args.wordpress_canaries,
+        luci_admin_canary=args.luci_admin_canary,
     )
     httpd = ThreadingHTTPServer((args.host, args.port), make_handler(engine))
 
@@ -135,7 +143,17 @@ def main() -> None:
     rea = sub.add_parser("rea-analyze", help="Run REA static analysis on a captured artifact")
     rea.add_argument("target", help="Path to captured JS/ASAR/artifact")
 
-    sub.add_parser("audit-host", help="Check local host for default Artex listeners (:8787, :8788)")
+    aud = sub.add_parser("audit-host", help="Check local host for Artex listeners, exposed AI/dev ports, and unsafe model files")
+    aud.add_argument("--ai-ports", action="store_true", help="Also check local AI/dev ports and whether they are loopback-only or LAN-reachable")
+    aud.add_argument("--model", action="append", default=[], help="Static safety check on a downloaded model file or Modelfile (repeatable)")
+
+    qst = sub.add_parser("quickstart", help="Consumer & solo-builder 1-command local check + sunlit dashboard launcher")
+    qst.add_argument("--evidence", default="evidence.jsonl", help="Optional path to an existing evidence ledger")
+    qst.add_argument("--out", default="root-justice-dashboard.html", help="Where to write the offline dashboard HTML")
+    qst.add_argument("--model", action="append", default=[], help="Optional model file(s) to include in local safety audit")
+    qst.add_argument("--inventory", default="", help="Optional owned-asset inventory (JSON/CSV) for offline KEV matching")
+    qst.add_argument("--kev-file", default="", help="Optional local CISA KEV CSV used with --inventory")
+    qst.add_argument("--no-open", action="store_true", help="Do not launch the default web browser automatically")
 
     srv = sub.add_parser("serve", help="Run the edge shield server (log-only unless --enforce)")
     srv.add_argument("--host", default="127.0.0.1")
@@ -156,6 +174,10 @@ def main() -> None:
     srv.add_argument("--no-tarpit", action="store_true", help="Disable tarpit slow-drip (on by default in enforce mode)")
     srv.add_argument("--statute-notice", action="store_true",
                      help="Opt-in: append a factual 18 U.S.C. 1030 / FBI IC3 / CISA pointer to the warning banner")
+    srv.add_argument("--wordpress-canaries", action="store_true",
+                     help="Opt-in: treat /wp-admin and /wp-login.php as honeypot canaries (off by default so real WordPress keeps working)")
+    srv.add_argument("--luci-admin-canary", action="store_true",
+                     help="Opt-in: treat /cgi-bin/luci as a SOHO probe (off by default so real OpenWrt LuCI keeps working)")
 
     rep = sub.add_parser("export-report", help="Prepare an FBI IC3 / CISA bundle from the evidence ledger")
     rep.add_argument("--evidence", default="./evidence_out/evidence_ledger.jsonl")
@@ -253,6 +275,13 @@ def main() -> None:
                          help="Print the defensive control matrix (AI-hacking-tool classes)")
     cov.add_argument("--markdown", action="store_true", help="Render Markdown instead of JSON")
 
+    kev = sub.add_parser("kev-watch",
+                         help="Match operator-owned inventory against a CISA KEV CSV (no device probing)")
+    kev.add_argument("--inventory", required=True, help="Owned assets as JSON or CSV (vendor, product, optional version)")
+    kev.add_argument("--kev-file", default="", help="Local CISA KEV CSV (offline)")
+    kev.add_argument("--fetch", action="store_true",
+                     help="Opt-in: download the public CISA KEV CSV (network). Tests never use this.")
+
     dmo = sub.add_parser("demo",
                          help="Run a local fully offline loopback showcase of the shield, decoys, and evidence chain")
     dmo.add_argument("--port", type=int, default=0,
@@ -270,7 +299,7 @@ def main() -> None:
 
     try:
         _dispatch(args)
-    except (FileNotFoundError, PermissionError, json.JSONDecodeError) as exc:
+    except (FileNotFoundError, PermissionError, json.JSONDecodeError, ValueError) as exc:
         # Surface common I/O / parse failures as a concise message rather than a
         # raw traceback, and exit non-zero so callers/scripts can detect failure.
         print(f"error: {exc}", file=sys.stderr)
@@ -284,7 +313,58 @@ def _dispatch(args: argparse.Namespace) -> None:
         return
 
     if args.cmd == "audit-host":
-        print(json.dumps(check_local_ports(), indent=2))
+        if not args.ai_ports and not args.model:
+            print(json.dumps(check_local_ports(), indent=2))
+            return
+        result: dict[str, object] = {"artex_ports": check_local_ports()}
+        if args.ai_ports:
+            result["ai_dev_ports"] = check_exposed_ai_ports()
+        if args.model:
+            result["model_files"] = [audit_model_file_safety(m) for m in args.model]
+        print(json.dumps(result, indent=2))
+        return
+
+    if args.cmd == "quickstart":
+        import webbrowser
+
+        ev_path = Path(args.evidence)
+        store = EvidenceStore(str(ev_path))
+        stats = build_stats(store, enforce=False)
+        ai_ports = check_exposed_ai_ports()
+        models = [audit_model_file_safety(m) for m in args.model]
+        stats["host_audit"] = {"ports": ai_ports, "models": models}
+        if args.inventory:
+            if not args.kev_file:
+                print(
+                    "error: quickstart --inventory requires --kev-file for offline matching",
+                    file=sys.stderr,
+                )
+                raise SystemExit(2)
+            kev_result = kev_watch.watch(
+                args.inventory,
+                kev_file=args.kev_file,
+                fetch=False,
+            )
+            stats["kev_alerts"] = kev_result["alerts"]
+
+        out_path = Path(args.out).resolve()
+        out_path.write_text(render_dashboard(stats), encoding="utf-8")
+
+        exposure = summarize_ai_port_exposure(ai_ports)
+        risky_models = [m for m in models if not m.get("safe_format", True)]
+        print(f"[root-justice] Quickstart check complete -> {out_path}")
+        print(
+            f"[root-justice] Events: {stats['total_events']} total / {stats['flagged_events']} flagged | "
+            f"Local AI ports open: {exposure['listening']} "
+            f"(LAN/WAN reachable: {exposure['lan_or_wan']}, loopback only: {exposure['loopback_only']}) | "
+            f"Risky model files: {len(risky_models)}"
+        )
+        if exposure["lan_or_wan"]:
+            print("[root-justice] Action: bind exposed AI/dev ports to 127.0.0.1 or require authentication.")
+        elif exposure["listening"]:
+            print("[root-justice] Local AI/dev ports are loopback-only. Keep them that way.")
+        if not args.no_open:
+            webbrowser.open(out_path.as_uri())
         return
 
     if args.cmd == "firmware-audit":
@@ -339,6 +419,18 @@ def _dispatch(args: argparse.Namespace) -> None:
             print(hardening.render_markdown(baselines))
         else:
             print(json.dumps(baselines, indent=2))
+        return
+
+    if args.cmd == "kev-watch":
+        if not args.kev_file and not args.fetch:
+            print("error: kev-watch requires --kev-file (offline) or --fetch (CISA download)", file=sys.stderr)
+            raise SystemExit(2)
+        result = kev_watch.watch(
+            args.inventory,
+            kev_file=args.kev_file or None,
+            fetch=bool(args.fetch),
+        )
+        print(json.dumps(result, indent=2))
         return
 
     if args.cmd == "coverage":

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "root-justice"
-version = "0.2.0"
+version = "0.4.0"
 description = "Root Justice / Artex Antidote: defensive 2:1 blue-team swarm, origin attribution, and federal incident reporting."
 readme = "README.md"
 requires-python = ">=3.10"
