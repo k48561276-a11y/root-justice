@@ -372,15 +372,39 @@ def _build_plain_summary(
         subline = "Root Justice caught suspicious traffic, but is currently running in Log-Only mode so requests were only recorded."
         next_step = "Restart Root Justice with --enforce if you want it to automatically block and trap these attackers."
 
-    bullets: List[str] = []
+    bullets: List[Tuple[str, Any, str]] = []
     seen_titles = set()
     for rule, count in reason_items[:4]:
         title, desc = _explain_reason(str(rule))
         if title in seen_titles:
             continue
         seen_titles.add(title)
-        bullets.append(f"<b>{_e(title)} ({_e(count)}&times;):</b> {_e(desc)}")
+        bullets.append((title, count, desc))
     return cls, headline, subline, next_step, bullets
+
+
+def _threat_icon_cls(title: str) -> Tuple[str, str]:
+    """Return (icon_bg_class, inline_svg) for a plain-English threat card."""
+    low = title.lower()
+    if "password" in low or "key" in low:
+        return (
+            "ti-rose",
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>',
+        )
+    if "bot" in low or "scanner" in low:
+        return (
+            "ti-amber",
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><path d="M8 16h.01M16 16h.01"/></svg>',
+        )
+    if "file" in low:
+        return (
+            "ti-coral",
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9l-2-3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+        )
+    return (
+        "ti-sky",
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>',
+    )
 
 
 def render_dashboard(stats: Dict[str, Any]) -> str:
@@ -443,17 +467,18 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
     chain_head_short = (chain_head[:16] + "...") if len(chain_head) > 16 else (chain_head or "—")
     witness_status = str(stats.get("witness_status") or "not configured")
 
-    # Metric cards (value, label) — numbers the tests assert are present.
+    # Metric cards (value, label, icon_cls, svg) — numbers the tests assert are present.
     cards = [
-        (total, "Total Events"),
-        (flagged, "Flagged Events"),
-        (reportable, "Reportable Events"),
-        (blocked, "Blocked IPs"),
+        (total, "Total Events", "ki-sky", '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>'),
+        (flagged, "Flagged Events", "ki-amber", '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>'),
+        (reportable, "Reportable Events", "ki-coral", '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>'),
+        (blocked, "Blocked IPs", "ki-emerald", '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'),
     ]
     card_html = "\n".join(
-        f'      <div class="card"><div class="metric">{_e(value)}</div>'
-        f'<div class="metric-label">{_e(label)}</div></div>'
-        for value, label in cards
+        f'      <div class="card"><div class="card-copy"><div class="metric-label">{_e(label)}</div>'
+        f'<div class="metric">{_e(value)}</div></div>'
+        f'<div class="kpi-icon {icls}">{isvg}</div></div>'
+        for value, label, icls, isvg in cards
     )
 
     # Time window counts bar.
@@ -464,22 +489,26 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
     w_all = int(windows.get("all_time", total) or 0)
     refresh_note = f"Auto-refresh: {refresh_s}s" if refresh_s > 0 else "Snapshot (manual refresh)"
 
-    # Severity breakdown.
+    # Severity breakdown with colorful bars.
     sev_counts: Dict[str, Any] = stats.get("severity_counts", {}) or {}
     sev_order = ["critical", "high", "medium", "low", "none"]
     sev_items = sorted(
         sev_counts.items(),
         key=lambda kv: (sev_order.index(kv[0]) if kv[0] in sev_order else len(sev_order), kv[0]),
     )
+    max_sev = max((int(c or 0) for _, c in sev_items), default=1) or 1
     if sev_items:
         sev_rows = "\n".join(
-            f"        <tr><td>{_sev_badge(sev)}</td><td class=\"num\">{_e(count)}</td></tr>"
+            f'        <div class="meter-row">'
+            f'<div class="meter-head">{_sev_badge(sev)}<span class="meter-val">{_e(count)}</span></div>'
+            f'<div class="bar-bg"><div class="bar-fill bar-{_e(sev if sev in sev_order else "none")}" '
+            f'style="width:{max(8, int(round(int(count or 0) / max_sev * 100)))}%"></div></div></div>'
             for sev, count in sev_items
         )
     else:
-        sev_rows = '        <tr><td colspan="2" class="empty">No events recorded.</td></tr>'
+        sev_rows = '        <div class="empty">No events recorded.</div>'
 
-    # Top attributed IPs (merges ip_attribution details with top_ips fallback).
+    # Top attributed IPs (merges ip_attribution details with top_ips fallback) — table + mobile cards.
     attr_by_ip = {
         str(a.get("ip")): a
         for a in (stats.get("ip_attribution") or [])
@@ -488,6 +517,7 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
     top_ips = _top_ip_pairs(stats)
     if top_ips:
         ip_row_list = []
+        ip_mob_list = []
         for ip, count in top_ips:
             meta = attr_by_ip.get(ip, {})
             conf = meta.get("confidence") or "—"
@@ -495,37 +525,48 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
             peak = meta.get("peak_severity")
             peak_cell = _sev_badge(peak) if peak else '<span class="muted">—</span>'
             ip_row_list.append(
-                f'        <tr><td class="mono">{_e(ip)}</td>'
-                f'<td>{_e(conf)}</td>'
+                f'        <tr><td class="mono strong">{_e(ip)}</td>'
+                f'<td><span class="chip">{_e(conf)}</span></td>'
                 f'<td class="muted">{_e(asn_org)}</td>'
                 f'<td>{peak_cell}</td>'
-                f'<td class="num">{_e(count)}</td></tr>'
+                f'<td class="num strong">{_e(count)}</td></tr>'
+            )
+            ip_mob_list.append(
+                f'        <div class="m-card">'
+                f'<div class="m-head"><span class="mono strong">{_e(ip)}</span>{peak_cell}</div>'
+                f'<div class="m-meta"><span class="chip">{_e(conf)}</span> <span class="muted">{_e(asn_org)}</span></div>'
+                f'<div class="m-foot">Events: <b>{_e(count)}</b></div></div>'
             )
         ip_rows = "\n".join(ip_row_list)
+        ip_mobile = "\n".join(ip_mob_list)
     else:
         ip_rows = '        <tr><td colspan="5" class="empty">No attributed sources yet.</td></tr>'
+        ip_mobile = '        <div class="empty">No attributed sources yet.</div>'
 
-    # Detection rules / techniques breakdown.
+    # Detection rules / techniques breakdown with colorful bars.
     reason_counts = stats.get("reason_counts") or {}
     if isinstance(reason_counts, dict):
         reason_items = sorted(reason_counts.items(), key=lambda kv: (-int(kv[1] or 0), str(kv[0])))
     else:
         reason_items = []
     max_reason = max((int(c or 0) for _, c in reason_items), default=1) or 1
+    rule_bar_palette = ["bar-critical", "bar-medium", "bar-high", "bar-low", "bar-none"]
     if reason_items:
         reason_rows = "\n".join(
-            f'        <tr><td class="mono">{_e(rule)}</td>'
-            f'<td><div class="bar-bg"><div class="bar-fill" style="width:{max(6, int(round(int(c or 0) / max_reason * 100)))}%"></div></div></td>'
-            f'<td class="num">{_e(c)}</td></tr>'
-            for rule, c in reason_items
+            f'        <div class="meter-row">'
+            f'<div class="meter-head"><span class="rule-chip mono">{_e(rule)}</span><span class="meter-val">{_e(c)}</span></div>'
+            f'<div class="bar-bg"><div class="bar-fill {rule_bar_palette[i % len(rule_bar_palette)]}" '
+            f'style="width:{max(8, int(round(int(c or 0) / max_reason * 100)))}%"></div></div></div>'
+            for i, (rule, c) in enumerate(reason_items)
         )
     else:
-        reason_rows = '        <tr><td colspan="3" class="empty">No detection rules triggered yet.</td></tr>'
+        reason_rows = '        <div class="empty">No detection rules triggered yet.</div>'
 
-    # Recent events timeline.
+    # Recent events timeline — table + mobile cards.
     recent_events = stats.get("recent_events") or []
     if recent_events:
         ev_rows_list = []
+        ev_mob_list = []
         for ev in recent_events:
             if not isinstance(ev, dict):
                 continue
@@ -551,9 +592,18 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
                 f'<td>{_e(reasons_str)}</td>'
                 f'<td><span class="act">{_e(action_plain)}</span></td></tr>'
             )
+            ev_mob_list.append(
+                f'        <div class="m-card">'
+                f'<div class="m-head">{_sev_badge(sev)}<span class="act">{_e(action_plain)}</span></div>'
+                f'<div class="mono strong m-req">{_e(req_str)}</div>'
+                f'<div class="m-meta mono">{_e(ip_label)} &middot; {_e(ts)}</div>'
+                f'<div class="m-foot muted">{_e(reasons_str)}</div></div>'
+            )
         event_rows = "\n".join(ev_rows_list) if ev_rows_list else '        <tr><td colspan="6" class="empty">No recent events recorded.</td></tr>'
+        event_mobile = "\n".join(ev_mob_list) if ev_mob_list else '        <div class="empty">No recent events recorded.</div>'
     else:
         event_rows = '        <tr><td colspan="6" class="empty">No recent events recorded.</td></tr>'
+        event_mobile = '        <div class="empty">No recent events recorded.</div>'
 
     verdict_cls, verdict_head, verdict_sub, verdict_next, plain_bullets = _build_plain_summary(
         flagged=flagged,
@@ -563,11 +613,21 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
         intact=intact,
         reason_items=reason_items,
     )
-    plain_list_html = (
-        '<ul class="plain-list">' + "".join(f"<li>{b}</li>" for b in plain_bullets) + "</ul>"
-        if plain_bullets
-        else ""
-    )
+    if plain_bullets:
+        threat_cards = []
+        for t_title, t_count, t_desc in plain_bullets:
+            t_cls, t_svg = _threat_icon_cls(t_title)
+            threat_cards.append(
+                f'      <div class="threat-item">'
+                f'<div class="threat-head"><span class="threat-ic {t_cls}">{t_svg}</span>'
+                f'<span class="threat-title">{_e(t_title)} ({_e(t_count)}&times;)</span></div>'
+                f'<div class="threat-desc">{_e(t_desc)}</div></div>'
+            )
+        plain_list_html = '<div class="threat-grid">\n' + "\n".join(threat_cards) + "\n    </div>"
+    else:
+        plain_list_html = ""
+
+    shield_svg = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>'
 
     return f"""<!doctype html>
 <html lang="en">
@@ -576,99 +636,227 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {refresh_meta}<title>Root Justice Operator Dashboard</title>
 <style>
-  :root {{ color-scheme: light dark; }}
+  :root {{
+    --bg-canvas: #FFFBF4;
+    --bg-surface: #FFFFFF;
+    --bg-warm: #FFF6E8;
+    --ink: #1C1917;
+    --ink-2: #57534E;
+    --sand: #E7DFD1;
+    --emerald: #047857;
+    --emerald-bg: #D1FAE5;
+    --emerald-ink: #064E3B;
+    --amber-bg: #FEF3C7;
+    --amber-ink: #78350F;
+    --coral-bg: #FFEDD5;
+    --coral-ink: #9A3412;
+    --rose-bg: #FFE4E6;
+    --rose-ink: #9F1239;
+    --sky-bg: #E0F2FE;
+    --sky-ink: #075985;
+    --shadow: 0 2px 12px rgba(28, 25, 23, 0.05), 0 1px 2px rgba(28, 25, 23, 0.03);
+  }}
   * {{ box-sizing: border-box; }}
   body {{
-    margin: 0; padding: 24px;
-    font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
-    background: #0f1419; color: #e6edf3; line-height: 1.5;
+    margin: 0; padding: 0;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg-canvas); color: var(--ink); font-size: 14px; line-height: 1.5;
   }}
-  h1 {{ font-size: 20px; margin: 0 0 4px; }}
-  .sub {{ color: #8b949e; font-size: 13px; margin-bottom: 16px; }}
-  .banners {{ display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }}
+  .shell {{ max-width: 1380px; margin: 0 auto; padding: 20px 20px 36px; display: flex; flex-direction: column; gap: 18px; }}
+  .topbar {{
+    background: var(--bg-surface); border: 1px solid var(--sand); border-radius: 16px;
+    padding: 16px 22px; box-shadow: var(--shadow);
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }}
+  .brand {{ display: flex; align-items: center; gap: 14px; }}
+  .brand-mark {{
+    width: 44px; height: 44px; border-radius: 12px; color: #fff; flex-shrink: 0;
+    background: linear-gradient(135deg, #059669 0%, #10B981 100%);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25);
+  }}
+  h1 {{ font-size: 20px; font-weight: 800; letter-spacing: -0.015em; margin: 0; }}
+  .sub {{ color: var(--ink-2); font-size: 13px; margin: 2px 0 0; }}
+  .banners {{ display: flex; flex-wrap: wrap; gap: 8px; }}
   .banner {{
-    display: inline-block; padding: 6px 14px; border-radius: 6px;
-    font-weight: 700; letter-spacing: .5px; font-size: 12px;
+    display: inline-flex; align-items: center; padding: 6px 13px; border-radius: 9999px;
+    font-weight: 700; letter-spacing: .02em; font-size: 11.5px; border: 1px solid transparent;
   }}
-  .mode-enforce {{ background: #1f6feb; color: #fff; }}
-  .mode-logonly {{ background: #3d2d00; color: #e3b341; }}
-  .chain-ok {{ background: #132d1a; color: #3fb950; }}
-  .chain-bad {{ background: #3d1416; color: #f85149; }}
-  .bundle-ready {{ background: #1f2a44; color: #79c0ff; }}
-  .bundle-idle {{ background: #21262d; color: #8b949e; }}
+  .mode-enforce {{ background: var(--emerald-bg); color: var(--emerald-ink); border-color: #A7F3D0; }}
+  .mode-logonly {{ background: var(--amber-bg); color: var(--amber-ink); border-color: #FDE68A; }}
+  .chain-ok {{ background: var(--sky-bg); color: var(--sky-ink); border-color: #BAE6FD; }}
+  .chain-bad {{ background: var(--rose-bg); color: var(--rose-ink); border-color: #FECDD3; }}
+  .bundle-ready {{ background: var(--amber-bg); color: var(--amber-ink); border-color: #FDE68A; }}
+  .bundle-idle {{ background: #F5F5F4; color: var(--ink-2); border-color: var(--sand); }}
+
+  /* Hero Verdict Card */
+  .verdict {{
+    position: relative; overflow: hidden; border-radius: 20px; padding: 24px 26px;
+    border: 1.5px solid #A7F3D0; box-shadow: 0 10px 28px rgba(4, 120, 87, 0.08), 0 2px 6px rgba(245, 158, 11, 0.06);
+    display: flex; flex-direction: column; gap: 16px;
+  }}
+  .verdict-safe, .verdict-protected {{ background: linear-gradient(135deg, #ECFDF5 0%, #FFFDF7 55%, #FFF3DB 100%); border-color: #A7F3D0; }}
+  .verdict-warn {{ background: linear-gradient(135deg, #FFFBEB 0%, #FFFDF7 55%, #FFEDD5 100%); border-color: #FCD34D; }}
+  .verdict-danger {{ background: linear-gradient(135deg, #FFF1F2 0%, #FFFDF7 60%, #FFE4E6 100%); border-color: #FDA4AF; }}
+  .confetti {{ position: absolute; top: 0; right: 0; width: 320px; height: 150px; pointer-events: none; }}
+  .cd {{ position: absolute; border-radius: 9999px; opacity: 0.55; }}
+  .c1 {{ width: 13px; height: 13px; background: #10B981; top: 20px; right: 38px; }}
+  .c2 {{ width: 10px; height: 10px; background: #F59E0B; top: 52px; right: 92px; }}
+  .c3 {{ width: 8px; height: 8px; background: #F43F5E; top: 18px; right: 138px; }}
+  .c4 {{ width: 11px; height: 11px; background: #0EA5E9; top: 72px; right: 28px; border-radius: 3px; transform: rotate(45deg); }}
+  .c5 {{ width: 15px; height: 5px; background: #10B981; top: 88px; right: 124px; transform: rotate(-22deg); }}
+  .c6 {{ width: 13px; height: 5px; background: #F97316; top: 28px; right: 210px; transform: rotate(18deg); }}
+  .hero-top {{ position: relative; display: flex; align-items: flex-start; gap: 14px; }}
+  .hero-ic {{
+    width: 48px; height: 48px; border-radius: 14px; background: var(--emerald); color: #fff;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    box-shadow: 0 6px 14px rgba(4, 120, 87, 0.25);
+  }}
+  .verdict-warn .hero-ic {{ background: #D97706; }}
+  .verdict-danger .hero-ic {{ background: #E11D48; }}
+  .verdict-title {{ font-size: 22px; font-weight: 800; letter-spacing: -0.02em; color: var(--emerald-ink); line-height: 1.2; }}
+  .verdict-warn .verdict-title {{ color: var(--amber-ink); }}
+  .verdict-danger .verdict-title {{ color: var(--rose-ink); }}
+  .verdict-sub {{ font-size: 14px; color: #374151; margin-top: 4px; }}
+  .threat-grid {{ position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }}
+  .threat-item {{
+    background: rgba(255, 255, 255, 0.92); border: 1px solid var(--sand); border-radius: 14px;
+    padding: 13px 15px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow);
+  }}
+  .threat-head {{ display: flex; align-items: center; gap: 9px; }}
+  .threat-ic {{ width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }}
+  .ti-rose {{ background: var(--rose-bg); color: var(--rose-ink); }}
+  .ti-amber {{ background: var(--amber-bg); color: var(--amber-ink); }}
+  .ti-coral {{ background: var(--coral-bg); color: var(--coral-ink); }}
+  .ti-sky {{ background: var(--sky-bg); color: var(--sky-ink); }}
+  .threat-title {{ font-size: 13px; font-weight: 800; color: var(--ink); line-height: 1.25; }}
+  .threat-desc {{ font-size: 12.5px; color: var(--ink-2); line-height: 1.4; }}
+  .verdict-next {{
+    position: relative; font-size: 13px; color: var(--amber-ink);
+    background: #FFFBEB; border: 1px solid #FDE68A; padding: 11px 14px; border-radius: 12px;
+  }}
+
+  /* Window bar & KPI Cards */
   .window-bar {{
-    display: flex; flex-wrap: wrap; gap: 16px; align-items: center;
-    background: #161b22; border: 1px solid #30363d; border-radius: 8px;
-    padding: 10px 14px; font-size: 12px; color: #c9d1d9; margin-bottom: 18px;
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    background: var(--bg-surface); border: 1px solid var(--sand); border-radius: 14px;
+    padding: 10px 16px; font-size: 12.5px; color: var(--ink-2); box-shadow: var(--shadow);
   }}
-  .window-bar b {{ color: #fff; }}
-  .window-bar .right {{ margin-left: auto; color: #8b949e; }}
-  .cards {{ display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 20px; }}
+  .w-pill {{ background: var(--bg-warm); border: 1px solid var(--sand); border-radius: 9999px; padding: 4px 12px; color: var(--ink); }}
+  .w-pill.active {{ background: var(--emerald-bg); border-color: #A7F3D0; color: var(--emerald-ink); font-weight: 700; }}
+  .window-bar .right {{ margin-left: auto; color: var(--emerald); font-weight: 600; }}
+  .cards {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }}
   .card {{
-    background: #161b22; border: 1px solid #30363d; border-radius: 10px;
-    padding: 16px 20px; min-width: 150px; flex: 1 1 150px;
+    background: var(--bg-surface); border: 1px solid var(--sand); border-radius: 16px;
+    padding: 16px 20px; box-shadow: var(--shadow); display: flex; align-items: center; justify-content: space-between; gap: 10px;
   }}
-  .metric {{ font-size: 30px; font-weight: 700; }}
-  .metric-label {{ color: #8b949e; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }}
-  .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; margin-bottom: 20px; }}
-  section {{ background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 16px 18px; margin-bottom: 20px; }}
-  .grid section {{ margin-bottom: 0; }}
-  section h2 {{ font-size: 14px; margin: 0 0 12px; color: #c9d1d9; }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 12.5px; }}
-  th, td {{ text-align: left; padding: 6px 8px; border-bottom: 1px solid #21262d; vertical-align: middle; }}
-  th {{ color: #8b949e; font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: .3px; }}
+  .metric-label {{ color: var(--ink-2); font-size: 12px; font-weight: 600; margin-bottom: 4px; }}
+  .metric {{ font-size: 30px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); line-height: 1.1; }}
+  .kpi-icon {{ width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }}
+  .ki-sky {{ background: var(--sky-bg); color: var(--sky-ink); }}
+  .ki-amber {{ background: var(--amber-bg); color: var(--amber-ink); }}
+  .ki-coral {{ background: var(--coral-bg); color: var(--coral-ink); }}
+  .ki-emerald {{ background: var(--emerald-bg); color: var(--emerald-ink); }}
+
+  /* Panels, Meters, Tables */
+  .grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }}
+  section {{
+    background: var(--bg-surface); border: 1px solid var(--sand); border-radius: 16px;
+    padding: 18px 20px; box-shadow: var(--shadow);
+  }}
+  section h2 {{ font-size: 15px; font-weight: 800; margin: 0 0 14px; color: var(--ink); }}
+  .meter-row {{ margin-bottom: 12px; }}
+  .meter-row:last-child {{ margin-bottom: 0; }}
+  .meter-head {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }}
+  .meter-val {{ font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); }}
+  .rule-chip {{ background: var(--bg-warm); border: 1px solid var(--sand); border-radius: 8px; padding: 2px 9px; font-size: 12px; }}
+  .bar-bg {{ width: 100%; height: 9px; background: #F5EFE6; border-radius: 9999px; overflow: hidden; }}
+  .bar-fill {{ height: 100%; border-radius: 9999px; }}
+  .bar-critical {{ background: linear-gradient(90deg, #E11D48, #FB7185); }}
+  .bar-high {{ background: linear-gradient(90deg, #EA580C, #FB923C); }}
+  .bar-medium {{ background: linear-gradient(90deg, #D97706, #FBBF24); }}
+  .bar-low {{ background: linear-gradient(90deg, #0284C7, #38BDF8); }}
+  .bar-none {{ background: linear-gradient(90deg, #059669, #34D399); }}
+
+  table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
+  th, td {{ text-align: left; padding: 9px 10px; border-bottom: 1px solid #F1EAE0; vertical-align: middle; }}
+  th {{ color: var(--ink-2); font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }}
   td.num, th.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
-  td.mono, .mono {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }}
-  td.empty {{ color: #8b949e; font-style: italic; }}
-  .muted {{ color: #8b949e; }}
-  .sev {{ display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; }}
-  .sev-critical {{ background: #3d1416; color: #ff7b72; }}
-  .sev-high {{ background: #3d2200; color: #ffa657; }}
-  .sev-medium {{ background: #3d2d00; color: #e3b341; }}
-  .sev-low {{ background: #12263a; color: #79c0ff; }}
-  .sev-none {{ background: #21262d; color: #8b949e; }}
-  .act {{ display: inline-block; padding: 2px 8px; border-radius: 4px; background: #21262d; color: #c9d1d9; font-size: 11px; font-weight: 600; }}
-  .bar-bg {{ width: 100%; min-width: 70px; height: 8px; background: #21262d; border-radius: 4px; overflow: hidden; }}
-  .bar-fill {{ height: 100%; background: #1f6feb; border-radius: 4px; }}
-  .posture-kv {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; font-size: 12.5px; }}
-  .kv-box {{ background: #0f1419; border: 1px solid #21262d; border-radius: 8px; padding: 10px 12px; }}
-  .kv-k {{ color: #8b949e; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; margin-bottom: 4px; }}
-  .verdict {{ border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; border: 1px solid #30363d; }}
-  .verdict-safe {{ background: #102418; border-color: #238636; }}
-  .verdict-protected {{ background: #112238; border-color: #1f6feb; }}
-  .verdict-warn {{ background: #2c2208; border-color: #d29922; }}
-  .verdict-danger {{ background: #331317; border-color: #f85149; }}
-  .verdict-title {{ font-size: 16px; font-weight: 800; margin-bottom: 4px; color: #fff; }}
-  .verdict-sub {{ font-size: 13px; color: #c9d1d9; margin-bottom: 10px; }}
-  .plain-list {{ margin: 0 0 10px 18px; padding: 0; font-size: 13px; color: #e6edf3; }}
-  .plain-list li {{ margin-bottom: 4px; }}
-  .verdict-next {{ font-size: 12.5px; color: #9ecbff; background: rgba(15, 20, 25, 0.55); padding: 8px 12px; border-radius: 6px; }}
-  footer {{ color: #6e7681; font-size: 11px; margin-top: 8px; }}
+  .mono {{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }}
+  .strong {{ font-weight: 700; color: var(--ink); }}
+  .muted {{ color: var(--ink-2); }}
+  .empty {{ color: var(--ink-2); font-style: italic; padding: 6px 0; }}
+  .chip {{ display: inline-block; padding: 2px 9px; border-radius: 8px; background: var(--bg-warm); border: 1px solid var(--sand); font-size: 12px; color: var(--ink); }}
+  .sev {{ display: inline-block; padding: 3px 10px; border-radius: 9999px; font-size: 11px; font-weight: 700; text-transform: uppercase; }}
+  .sev-critical {{ background: var(--rose-bg); color: var(--rose-ink); }}
+  .sev-high {{ background: var(--coral-bg); color: var(--coral-ink); }}
+  .sev-medium {{ background: var(--amber-bg); color: var(--amber-ink); }}
+  .sev-low {{ background: var(--sky-bg); color: var(--sky-ink); }}
+  .sev-none {{ background: var(--emerald-bg); color: var(--emerald-ink); }}
+  .act {{ display: inline-block; padding: 3px 10px; border-radius: 8px; background: var(--sky-bg); color: var(--sky-ink); font-size: 11.5px; font-weight: 700; }}
+  .posture-kv {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; font-size: 13px; }}
+  .kv-box {{ background: var(--bg-warm); border: 1px solid var(--sand); border-radius: 12px; padding: 12px 14px; }}
+  .kv-k {{ color: var(--ink-2); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }}
+  footer {{ color: var(--ink-2); font-size: 11.5px; text-align: center; padding-top: 4px; }}
+
+  /* Mobile stacked cards (cell phone friendly, zero horizontal scroll) */
+  .mobile-list {{ display: none; flex-direction: column; gap: 10px; }}
+  .m-card {{ background: var(--bg-warm); border: 1px solid var(--sand); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }}
+  .m-head {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }}
+  .m-req {{ word-break: break-all; font-size: 13px; }}
+  .m-meta {{ font-size: 12px; color: var(--ink-2); word-break: break-word; }}
+  .m-foot {{ font-size: 12px; }}
+
+  @media (max-width: 900px) {{
+    .cards {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+    .grid {{ grid-template-columns: 1fr; }}
+  }}
+  @media (max-width: 720px) {{
+    .shell {{ padding: 12px 12px 28px; gap: 14px; }}
+    .topbar, .verdict, section {{ padding: 14px 16px; border-radius: 14px; }}
+    .verdict-title {{ font-size: 19px; }}
+    .window-bar .right {{ margin-left: 0; width: 100%; }}
+    .desktop-table {{ display: none; }}
+    .mobile-list {{ display: flex; }}
+  }}
 </style>
 </head>
 <body>
-  <h1>Root Justice &mdash; Operator Dashboard</h1>
-  <div class="sub">Blue-team / purple-team defensive posture overview (localhost view, read-only).</div>
-
-  <div class="banners">
-    <span class="banner {mode_class}">MODE: {_e(mode_label)}</span>
-    <span class="banner {chain_class}">EVIDENCE CHAIN: {_e(chain_label)}</span>
-    <span class="banner {bundle_class}">{_e(bundle_label)}</span>
-  </div>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">{shield_svg}</div>
+      <div>
+        <h1>Root Justice &mdash; Operator Dashboard</h1>
+        <div class="sub">Blue-team / purple-team defensive posture overview (localhost view, read-only).</div>
+      </div>
+    </div>
+    <div class="banners">
+      <span class="banner {mode_class}">MODE: {_e(mode_label)}</span>
+      <span class="banner {chain_class}">EVIDENCE CHAIN: {_e(chain_label)}</span>
+      <span class="banner {bundle_class}">{_e(bundle_label)}</span>
+    </div>
+  </header>
 
   <div class="verdict {verdict_cls}">
-    <div class="verdict-title">{_e(verdict_head)}</div>
-    <div class="verdict-sub">{_e(verdict_sub)}</div>
+    <div class="confetti"><span class="cd c1"></span><span class="cd c2"></span><span class="cd c3"></span><span class="cd c4"></span><span class="cd c5"></span><span class="cd c6"></span></div>
+    <div class="hero-top">
+      <div class="hero-ic">{shield_svg}</div>
+      <div>
+        <div class="verdict-title">{_e(verdict_head)}</div>
+        <div class="verdict-sub">{_e(verdict_sub)}</div>
+      </div>
+    </div>
     {plain_list_html}
     <div class="verdict-next"><b>What you should do next:</b> {_e(verdict_next)}</div>
   </div>
 
   <div class="window-bar">
-    <span>Window Activity:</span>
-    <span>Last 1h: <b>{_e(w_1h)}</b></span>
-    <span>Last 24h: <b>{_e(w_24h)}</b></span>
-    <span>Last 7d: <b>{_e(w_7d)}</b></span>
-    <span>All Time: <b>{_e(w_all)}</b></span>
+    <b>WINDOW ACTIVITY</b>
+    <span class="w-pill active">Last 1h: <b>{_e(w_1h)}</b></span>
+    <span class="w-pill">Last 24h: <b>{_e(w_24h)}</b></span>
+    <span class="w-pill">Last 7d: <b>{_e(w_7d)}</b></span>
+    <span class="w-pill">All Time: <b>{_e(w_all)}</b></span>
     <span class="right">{_e(refresh_note)}</span>
   </div>
 
@@ -679,55 +867,52 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
   <div class="grid">
     <section>
       <h2>Severity Breakdown</h2>
-      <table>
-        <thead><tr><th>Severity</th><th class="num">Count</th></tr></thead>
-        <tbody>
 {sev_rows}
-        </tbody>
-      </table>
     </section>
 
     <section>
       <h2>Detection Rules &amp; Techniques Triggered</h2>
-      <table>
-        <thead><tr><th>Rule / Signature</th><th>Volume</th><th class="num">Hits</th></tr></thead>
-        <tbody>
 {reason_rows}
-        </tbody>
-      </table>
     </section>
   </div>
 
   <section>
     <h2>Top Attributed Source IPs</h2>
-    <table>
+    <table class="desktop-table">
       <thead><tr><th>Origin IP</th><th>Confidence</th><th>ASN / Org</th><th>Peak Severity</th><th class="num">Events</th></tr></thead>
       <tbody>
 {ip_rows}
       </tbody>
     </table>
+    <div class="mobile-list">
+{ip_mobile}
+    </div>
   </section>
 
   <section>
     <h2>Recent Security Events (Timeline)</h2>
-    <table>
+    <table class="desktop-table">
       <thead><tr><th>Timestamp (UTC)</th><th>Severity</th><th>Request</th><th>Attributed Source</th><th>Triggered Rules</th><th>Action</th></tr></thead>
       <tbody>
 {event_rows}
       </tbody>
     </table>
+    <div class="mobile-list">
+{event_mobile}
+    </div>
   </section>
 
   <section>
     <h2>Evidence &amp; Witness Posture</h2>
     <div class="posture-kv">
-      <div class="kv-box"><div class="kv-k">Chain Head Hash (SHA-256)</div><div class="mono">{_e(chain_head_short)}</div></div>
-      <div class="kv-box"><div class="kv-k">Off-Site Witness</div><div>{_e(witness_status)}</div></div>
-      <div class="kv-box"><div class="kv-k">Human-Review Bundle Status</div><div>{_e("Ready for STIX 2.1 / IC3 export" if bundle_ready else "Idle (0 reportable events)")}</div></div>
+      <div class="kv-box"><div class="kv-k">Chain Head Hash (SHA-256)</div><div class="mono strong">{_e(chain_head_short)}</div></div>
+      <div class="kv-box"><div class="kv-k">Off-Site Witness</div><div class="strong">{_e(witness_status)}</div></div>
+      <div class="kv-box"><div class="kv-k">Human-Review Bundle Status</div><div class="strong">{_e("Ready for STIX 2.1 / IC3 export" if bundle_ready else "Idle (0 reportable events)")}</div></div>
     </div>
   </section>
 
   <footer>Generated {_e(generated)} &middot; Strictly defensive &middot; No outbound action taken from this page.</footer>
+</div>
 </body>
 </html>
 """
