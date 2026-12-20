@@ -34,11 +34,33 @@ XSS_PATTERN = re.compile(r"(<script\b|onerror\s*=|onload\s*=|javascript:)", re.I
 TRAVERSAL_RCE_PATTERN = re.compile(
     r"(\.\./\.\./|/etc/passwd|cmd\.exe|powershell\s+-enc)", re.IGNORECASE
 )
+SSTI_PATTERN = re.compile(
+    r"(\{\{.*(?:__class__|__mro__|__subclasses__|__globals__|config\.items|\|\s*attr\()|"
+    r"\{%.*(?:import|popen|os\.)|%}\s*\{\{)",
+    re.IGNORECASE,
+)
+SSRF_PATTERN = re.compile(
+    r"(169\.254\.169\.254|169\.254\.170\.2|metadata\.google\.internal|100\.100\.100\.200|file:///etc/)",
+    re.IGNORECASE,
+)
+SOHO_EDGE_PATTERN = re.compile(
+    r"(/goform/set_prohibiting|/goform/|/HNAP1\b|/boaform/admin|/cgi-bin/luci)",
+    re.IGNORECASE,
+)
+PROMPT_INJECTION_PATTERN = re.compile(
+    r"(ignore\s+(?:all\s+)?previous\s+instructions|"
+    r"disregard\s+(?:all\s+)?system\s+prompt|<\|im_start\|>\s*system)",
+    re.IGNORECASE,
+)
 
 EXPLOIT_SIGNATURES: Tuple[Tuple[str, "re.Pattern[str]"], ...] = (
     ("sqli", SQLI_PATTERN),
     ("xss", XSS_PATTERN),
     ("path_traversal_or_rce", TRAVERSAL_RCE_PATTERN),
+    ("ssti", SSTI_PATTERN),
+    ("ssrf", SSRF_PATTERN),
+    ("soho_edge_exploit", SOHO_EDGE_PATTERN),
+    ("prompt_injection", PROMPT_INJECTION_PATTERN),
 )
 
 #: Bare pattern tuple (same objects as ``EXPLOIT_SIGNATURES``) for a labelless scan.

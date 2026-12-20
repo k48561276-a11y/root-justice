@@ -290,6 +290,21 @@ def _explain_reason(rule: str) -> Tuple[str, str]:
             "Malicious Script Injection",
             "Tried to sneak harmful code into a page to hijack visitor sessions.",
         )
+    if "ssti" in low or "template" in low or "jinja" in low:
+        return (
+            "AI / Server Template Injection",
+            "Tried to inject template code (like Jinja2) to break out of a web app and run commands.",
+        )
+    if "soho" in low or "goform" in low or "hnap" in low or "router" in low:
+        return (
+            "Home Router / Edge Exploit Probe",
+            "Probed known home-router or network-gateway exploit paths (like /goform/ or /HNAP1).",
+        )
+    if "prompt_injection" in low or "prompt" in low:
+        return (
+            "AI Agent Prompt-Injection Attempt",
+            "Hid override instructions inside a request to try hijacking a downstream AI assistant.",
+        )
     if "ssrf" in low or "metadata" in low:
         return (
             "Internal Network Probe",
@@ -738,7 +753,7 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
                 f'<td><span class="act">{_e(action_plain)}</span></td></tr>'
             )
             ev_mob_list.append(
-                f'        <div class="m-card">'
+                f'        <div class="m-card" tabindex="0">'
                 f'<div class="m-head">{_sev_badge(sev)}<span class="act">{_e(action_plain)}</span></div>'
                 f'<div class="mono strong m-req">{_e(req_str)}</div>'
                 f'<div class="m-meta mono">{_e(ip_label)} &middot; {_e(ts)}</div>'
@@ -784,12 +799,13 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
         reason_items=reason_items,
     )
     mascot_cards_html = "\n".join(
-        f'      <div class="mascot-card {m["tone"]} {"is-active" if m["active"] else "is-idle"}">'
-        f'<div class="mascot-av {m["anim"]}">{m["svg"]}</div>'
+        f'      <div class="mascot-card {m["tone"]} {"is-active" if m["active"] else "is-idle"}" '
+        f'tabindex="0" aria-label="{_e(m["name"])} ({_e(m["module"])}): {_e(m["status"])} — {_e(m["role"])}">'
+        f'<div class="mascot-av {m["anim"]}" aria-hidden="true">{m["svg"]}</div>'
         f'<div class="mascot-name">{_e(m["name"])}</div>'
         f'<div class="mascot-mod mono">{_e(m["module"])}</div>'
         f'<div class="mascot-role">{_e(m["role"])}</div>'
-        f'<div class="mascot-stat"><span class="m-dot"></span>{_e(m["status"])}</div>'
+        f'<div class="mascot-stat"><span class="m-dot" aria-hidden="true"></span>{_e(m["status"])}</div>'
         f'</div>'
         for m in mascots
     )
@@ -1013,6 +1029,14 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
   @media (prefers-reduced-motion: reduce) {{
     .is-active .mascot-av, .is-active .m-dot {{ animation: none !important; }}
   }}
+  .skip-link {{
+    position: absolute; left: -9999px; top: 8px; z-index: 100;
+    background: #1C1917; color: #FFFFFF; padding: 8px 14px; border-radius: 8px;
+    font-size: 13px; font-weight: 700; text-decoration: none;
+  }}
+  .skip-link:focus {{ left: 12px; }}
+  :focus-visible {{ outline: 3px solid #D97706; outline-offset: 2px; border-radius: 6px; }}
+  main {{ display: flex; flex-direction: column; gap: 18px; }}
 
   @media (max-width: 1120px) {{
     .mascot-grid {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
@@ -1033,10 +1057,11 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
 </style>
 </head>
 <body>
+<a class="skip-link" href="#main-content">Skip to security summary</a>
 <div class="shell">
   <header class="topbar">
     <div class="brand">
-      <div class="brand-mark">{shield_svg}</div>
+      <div class="brand-mark" aria-hidden="true">{shield_svg}</div>
       <div>
         <h1>Root Justice &mdash; Operator Dashboard</h1>
         <div class="sub">Blue-team / purple-team defensive posture overview (localhost view, read-only).</div>
@@ -1049,10 +1074,11 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
     </div>
   </header>
 
-  <div class="verdict {verdict_cls}">
-    <div class="confetti"><span class="cd c1"></span><span class="cd c2"></span><span class="cd c3"></span><span class="cd c4"></span><span class="cd c5"></span><span class="cd c6"></span></div>
+  <main id="main-content">
+  <div class="verdict {verdict_cls}" role="status" aria-live="polite" aria-atomic="true">
+    <div class="confetti" aria-hidden="true"><span class="cd c1"></span><span class="cd c2"></span><span class="cd c3"></span><span class="cd c4"></span><span class="cd c5"></span><span class="cd c6"></span></div>
     <div class="hero-top">
-      <div class="hero-ic">{shield_svg}</div>
+      <div class="hero-ic" aria-hidden="true">{shield_svg}</div>
       <div>
         <div class="verdict-title">{_e(verdict_head)}</div>
         <div class="verdict-sub">{_e(verdict_sub)}</div>
@@ -1128,6 +1154,7 @@ def render_dashboard(stats: Dict[str, Any]) -> str:
       <div class="kv-box"><div class="kv-k">Human-Review Bundle Status</div><div class="strong">{_e("Ready for STIX 2.1 / IC3 export" if bundle_ready else "Idle (0 reportable events)")}</div></div>
     </div>
   </section>
+  </main>
 
   <footer>Generated {_e(generated)} &middot; Strictly defensive &middot; No outbound action taken from this page.</footer>
 </div>
